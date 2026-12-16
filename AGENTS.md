@@ -10,6 +10,7 @@ npm run dev
 - **Default URL:** `http://localhost:5173`
 - **Environment Variables Required:** None (connects directly to `https://soroban-testnet.stellar.org` and `https://friendbot.stellar.org`; zero private keys or secrets required).
 - **Production Build Check:** `npm run build`
+- **Autonomous AI Agent SDK Live Testnet Demo:** `npm run demo:agent`
 
 ## Soroban Rust Contract Tests & Build (Protocol 30)
 Requires Rust `>= 1.84` with target `wasm32v1-none` and `stellar-cli >= 30.0.1`:

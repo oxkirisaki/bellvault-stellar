@@ -1,0 +1,32 @@
+name: BellVault CI (Soroban Rust + Web Console)
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+
+jobs:
+  soroban-rust-tests:
+    name: Soroban Protocol 30 Rust Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: contracts/bellvault
+      - name: Run cargo test (ML-DSA-44 + CAP-0084 + Red-Team)
+        run: cargo test --manifest-path contracts/bellvault/Cargo.toml
+
+  web-typecheck-build:
+    name: TypeScript & Vite Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build

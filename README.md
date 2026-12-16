@@ -1,7 +1,23 @@
 # BellVault — Post-Quantum (`ML-DSA-44`) Smart Treasury & AI Agent Spending Vault on Stellar Protocol 30 ("Bell")
 
 > **Built for Stellar Hacks: Full Orbit (Dec 14–29, 2026)**
-> Showcasing **CAP-0087 Native Post-Quantum ML-DSA-44 Verification**, **CAP-0084 Muxed Contract Sub-Accounts (`W...`)**, and **Real On-Chain AI Agent Spending Guardrails** live on **Stellar Testnet Protocol 30**.
+> Showcasing **CAP-0087 Native Post-Quantum ML-DSA-44 Verification**, **CAP-0084 Muxed Contract Sub-Accounts (`W...`)**, **Zero-Trust On-Chain AI Agent Spending Guardrails**, and a **Drop-In `BellVaultAgent` SDK** live on **Stellar Testnet Protocol 30**.
+
+[![CI — Soroban Rust + Web Console](https://github.com/oxkirisaki/bellvault-stellar/actions/workflows/ci.yml/badge.svg)](https://github.com/oxkirisaki/bellvault-stellar/actions/workflows/ci.yml)
+[![Live Console](https://img.shields.io/badge/Live%20Console-GitHub%20Pages-10B981)](https://oxkirisaki.github.io/bellvault-stellar/)
+
+## Architecture & Cryptographic Boundary
+
+```mermaid
+flowchart LR
+  Owner["Treasury Owner (FIPS 204 ML-DSA-44)"] -->|"125B canonical payload + 2,420B sig (bellvault.p30.v1)"| PQVerify["CAP-0087 Host Verify: env.crypto().ml_dsa_44_verify()"]
+  PQVerify -->|"Create / Freeze / Update Policy / Rotate PQ Key"| Contract["Single BellVault Soroban Contract (25 KB WASM)"]
+  Depositor["Treasury / Depositor"] -->|"CAP-0084 W... Muxed Contract Address"| Muxed["deposit_muxed() -> Isolated 64-bit Sub-Vaults (#1001, #1002, #1003...)"]
+  Muxed --> Contract
+  Agent["Autonomous AI Agent (BellVaultAgent SDK · Delegated Ed25519 ONLY)"] -->|"agent_spend(sub_id, merchant, amount)"| Guardrails["On-Chain Guardrails: Freeze? Allowlist? Per-Tx Cap? 24h Rolling Cap?"]
+  Guardrails -->|"PASS: Real XLM SAC Transfer"| Merchant["Approved Merchant / Compute API"]
+  Guardrails -->|"FAIL: HostError #7/#9/#10/#11"| Blocked["Reverted On-Chain (0 Funds Lost)"]
+```
 
 ## What It Does
 Autonomous AI agents increasingly need to pay for compute, inference APIs, and data feeds — yet handing an LLM a raw private key is an unacceptable security risk, and long-lived institutional treasuries face harvest-now-decrypt-later quantum threats.
@@ -66,7 +82,13 @@ cargo test
 ```
 Tests full Protocol 30 lifecycle: `ML-DSA-44` verification, `CAP-0084` `MuxedAddress` deposit routing, `PerTxCapExceeded`, `DailyBudgetExceeded` + 24h rolling window reset, `MerchantNotApproved`, 1-bit corrupted `ML-DSA-44` signature host trap, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, live `rotate_pq_key`, and `reclaim_funds`.
 
-### 3. Build & Deploy Your Own Instance on Testnet
+### 3. Run the Autonomous AI Agent SDK Demo Live on Stellar Testnet
+```bash
+npm run demo:agent
+```
+Demonstrates `BellVaultAgent` (`sdk/bellvault-agent.mjs`): deploys a fresh Protocol 30 vault, funds Agent `#2048` via CAP-0084 `W...` muxed deposit, settles a legitimate API payment, and proves both a simulated **prompt-injection exfiltration (`Error #11`)** and **runaway loop over-cap spend (`Error #9`)** revert on-chain.
+
+### 4. Build & Deploy Your Own Instance on Testnet
 ```bash
 cd contracts/bellvault
 stellar contract build

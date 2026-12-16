@@ -3,17 +3,20 @@ import {
   Activity,
   AlertTriangle,
   Check,
+  Code2,
   Copy,
   ExternalLink,
   KeyRound,
   Layers,
   Lock,
   Play,
+  Plus,
   RefreshCw,
   Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Unlock,
   Zap,
 } from 'lucide-react';
@@ -23,6 +26,7 @@ import {
   ACTION,
   SHOWCASE_CONTRACT_ID,
   SandboxSession,
+  SubVaultView,
   TxReceipt,
   VaultSnapshot,
   fetchVaultSnapshot,
@@ -30,6 +34,7 @@ import {
   generatePqKeypair,
   invokeContractTx,
   launchInteractiveSandbox,
+  provisionAdditionalSubVault,
   sha256Bytes,
   shortAddr,
   signPqAction,
@@ -64,6 +69,14 @@ export default function App() {
   const [redTeam, setRedTeam] = useState<LiveAttackResult[]>(INITIAL_RED_TEAM);
   const [ledgerTab, setLedgerTab] = useState<'spends' | 'txs'>('spends');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [sdkOpenSub, setSdkOpenSub] = useState<string | null>(null);
+
+  // Interactive Multi-SubVault Provisioning Form State
+  const [newLabel, setNewLabel] = useState('Quant Execution Bot');
+  const [newPerTx, setNewPerTx] = useState('4');
+  const [newDaily, setNewDaily] = useState('16');
+  const [newDeposit, setNewDeposit] = useState('15');
+  const [customSpendXlm, setCustomSpendXlm] = useState<Record<string, string>>({});
 
   const activeContractId = mode === 'sandbox' && sandbox ? sandbox.contractId : SHOWCASE_CONTRACT_ID;
 
@@ -117,42 +130,90 @@ export default function App() {
     }
   };
 
-  const handleSandboxSpend = async () => {
-    if (!sandbox) return;
-    setBusyMsg('Executing delegated agent_spend (2.50 XLM) on Stellar Testnet…');
+  const handleProvisionNewSubVault = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sandbox || !snapshot) return;
+    const perTxCapXlm = Number(newPerTx);
+    const dailyCapXlm = Number(newDaily);
+    const initialDepositXlm = Number(newDeposit);
+    if (!(perTxCapXlm > 0 && dailyCapXlm >= perTxCapXlm && initialDepositXlm >= 0)) {
+      setBanner({
+        kind: 'error',
+        text: 'Ensure Per-Tx Cap > 0, Daily Cap >= Per-Tx Cap, and Initial Deposit >= 0.',
+      });
+      return;
+    }
+
+    setBusyMsg(`Provisioning Sub-Vault #${sandbox.nextSubId} on the same contract…`);
     setBanner(null);
     try {
-      const receipt = await invokeContractTx(
-        sandbox.agentKp,
-        sandbox.contractId,
-        'agent_spend',
-        [
-          nativeToScVal(sandbox.subId, { type: 'u64' }),
-          Address.fromString(sandbox.merchantKp.publicKey()).toScVal(),
-          nativeToScVal(25_000_000n, { type: 'i128' }),
-          nativeToScVal('Live agent API settlement via BellVault P30', { type: 'string' }),
-        ],
-        'Sandbox Agent #1001 Spend 2.50 XLM -> Approved Merchant'
+      const { session: nextSession, receipts } = await provisionAdditionalSubVault(
+        sandbox,
+        snapshot.config.pqNonce,
+        { label: newLabel, perTxCapXlm, dailyCapXlm, initialDepositXlm },
+        (step) => setBusyMsg(step)
       );
-      setTxHistory((prev) => [receipt, ...prev]);
-      await refreshVault(sandbox.contractId);
+      setSandbox(nextSession);
+      setTxHistory((prev) => [...receipts.reverse(), ...prev]);
+      await refreshVault(nextSession.contractId);
       setBanner({
         kind: 'success',
-        text: `Agent spend settled in ${receipt.elapsedMs}ms (ledger #${receipt.ledger}) — 2.50 XLM transferred to approved merchant.`,
+        text: `Provisioned isolated Sub-Vault #${sandbox.nextSubId} ("${newLabel}") via ML-DSA-44 + CAP-0084 W… muxed route on the exact same contract!`,
       });
     } catch (err) {
       setBanner({
         kind: 'error',
-        text: `Agent spend reverted: ${err instanceof Error ? err.message : String(err)}`,
+        text: `Sub-vault provisioning failed: ${err instanceof Error ? err.message : String(err)}`,
       });
     } finally {
       setBusyMsg(null);
     }
   };
 
-  const handleSandboxMuxedDeposit = async () => {
+  const handleSandboxSpend = async (sub: SubVaultView) => {
     if (!sandbox) return;
-    setBusyMsg('Routing +10.00 XLM via CAP-0084 W… Muxed Contract Address…');
+    const key = sub.subId.toString();
+    const agentSigner = sandbox.agentKeys[key] || sandbox.agentKp;
+    const amountXlm = Number(customSpendXlm[key] ?? '2.5');
+    if (!(amountXlm > 0)) {
+      setBanner({ kind: 'error', text: 'Enter a positive XLM spend amount.' });
+      return;
+    }
+    const stroops = BigInt(Math.round(amountXlm * 1e7));
+    setBusyMsg(`Executing delegated agent_spend (${amountXlm.toFixed(2)} XLM) from Sub-Vault #${key}…`);
+    setBanner(null);
+    try {
+      const receipt = await invokeContractTx(
+        agentSigner,
+        sandbox.contractId,
+        'agent_spend',
+        [
+          nativeToScVal(sub.subId, { type: 'u64' }),
+          Address.fromString(sandbox.merchantKp.publicKey()).toScVal(),
+          nativeToScVal(stroops, { type: 'i128' }),
+          nativeToScVal(`Agent #${key} API settlement (${amountXlm.toFixed(2)} XLM)`, { type: 'string' }),
+        ],
+        `Sandbox Agent #${key} Spend ${amountXlm.toFixed(2)} XLM -> Approved Merchant`
+      );
+      setTxHistory((prev) => [receipt, ...prev]);
+      await refreshVault(sandbox.contractId);
+      setBanner({
+        kind: 'success',
+        text: `Agent #${key} spend settled in ${receipt.elapsedMs}ms (ledger #${receipt.ledger}) — ${amountXlm.toFixed(2)} XLM transferred on-chain.`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: `On-chain guardrail REJECTED ${amountXlm.toFixed(2)} XLM spend: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleSandboxMuxedDeposit = async (sub: SubVaultView) => {
+    if (!sandbox) return;
+    setBusyMsg(`Routing +10.00 XLM via CAP-0084 ${shortAddr(sub.muxedAddress, 8, 6)}…`);
     setBanner(null);
     try {
       const receipt = await invokeContractTx(
@@ -161,16 +222,16 @@ export default function App() {
         'deposit_muxed',
         [
           Address.fromString(sandbox.ownerKp.publicKey()).toScVal(),
-          Address.fromString(sandbox.muxedAddress).toScVal(),
+          Address.fromString(sub.muxedAddress).toScVal(),
           nativeToScVal(100_000_000n, { type: 'i128' }),
         ],
-        `CAP-0084 Muxed Deposit 10.00 XLM -> ${shortAddr(sandbox.muxedAddress, 8, 6)}`
+        `CAP-0084 Muxed Deposit 10.00 XLM -> #${sub.subId}`
       );
       setTxHistory((prev) => [receipt, ...prev]);
       await refreshVault(sandbox.contractId);
       setBanner({
         kind: 'success',
-        text: `CAP-0084 muxed deposit confirmed in ${receipt.elapsedMs}ms — +10.00 XLM credited to Sub-Vault #${sandbox.subId.toString()}.`,
+        text: `CAP-0084 muxed deposit confirmed in ${receipt.elapsedMs}ms — +10.00 XLM credited to Sub-Vault #${sub.subId.toString()}.`,
       });
     } catch (err) {
       setBanner({
@@ -182,7 +243,52 @@ export default function App() {
     }
   };
 
-  const handleToggleFreeze = async (nextFrozen: boolean) => {
+  const handleRaisePolicy = async (sub: SubVaultView) => {
+    if (!sandbox || !snapshot) return;
+    const nextPerTx = sub.perTxCap + 20_000_000n; // +2 XLM
+    const nextDaily = sub.dailyCap + 50_000_000n; // +5 XLM
+    setBusyMsg(`Signing FIPS 204 ML-DSA-44 update_policy for Sub-Vault #${sub.subId}…`);
+    setBanner(null);
+    try {
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
+      const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        actionCode: ACTION.UPDATE_POLICY,
+        subId: sub.subId,
+        valA: nextPerTx,
+        valB: nextDaily,
+        nonce: snapshot.config.pqNonce,
+        expiresAt,
+      });
+      const receipt = await invokeContractTx(
+        sandbox.ownerKp,
+        sandbox.contractId,
+        'update_policy',
+        [
+          nativeToScVal(sub.subId, { type: 'u64' }),
+          nativeToScVal(nextPerTx, { type: 'i128' }),
+          nativeToScVal(nextDaily, { type: 'i128' }),
+          nativeToScVal(expiresAt, { type: 'u64' }),
+          xdr.ScVal.scvBytes(Buffer.from(signature)),
+        ],
+        `ML-DSA-44 Policy Update #${sub.subId} -> ${formatXlm(nextPerTx)}/tx, ${formatXlm(nextDaily)}/day`
+      );
+      setTxHistory((prev) => [receipt, ...prev]);
+      await refreshVault(sandbox.contractId);
+      setBanner({
+        kind: 'success',
+        text: `ML-DSA-44 verified policy update in ${receipt.elapsedMs}ms — Sub-Vault #${sub.subId} caps raised to ${formatXlm(nextPerTx)}/tx and ${formatXlm(nextDaily)}/24h.`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: `Policy update failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleToggleFreeze = async (sub: SubVaultView, nextFrozen: boolean) => {
     if (!sandbox || !snapshot) return;
     setBusyMsg(
       `Signing FIPS 204 ML-DSA-44 ${nextFrozen ? 'Emergency Kill-Switch' : 'Unfreeze'} (2,420B sig)…`
@@ -192,7 +298,7 @@ export default function App() {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
         actionCode: ACTION.SET_FROZEN,
-        subId: sandbox.subId,
+        subId: sub.subId,
         valA: nextFrozen ? 1n : 0n,
         valB: 0n,
         nonce: snapshot.config.pqNonce,
@@ -203,18 +309,18 @@ export default function App() {
         sandbox.contractId,
         'set_sub_frozen',
         [
-          nativeToScVal(sandbox.subId, { type: 'u64' }),
+          nativeToScVal(sub.subId, { type: 'u64' }),
           nativeToScVal(nextFrozen, { type: 'bool' }),
           nativeToScVal(expiresAt, { type: 'u64' }),
           xdr.ScVal.scvBytes(Buffer.from(signature)),
         ],
-        `ML-DSA-44 ${nextFrozen ? 'Kill-Switch Freeze' : 'Unfreeze'} Sub-Vault #${sandbox.subId}`
+        `ML-DSA-44 ${nextFrozen ? 'Kill-Switch Freeze' : 'Unfreeze'} Sub-Vault #${sub.subId}`
       );
       setTxHistory((prev) => [receipt, ...prev]);
       await refreshVault(sandbox.contractId);
       setBanner({
         kind: 'success',
-        text: `Protocol 30 verified 2,420-byte ML-DSA-44 signature on-chain (${receipt.elapsedMs}ms) — Sub-Vault #${sandbox.subId} is now ${nextFrozen ? 'FROZEN' : 'ACTIVE'}.`,
+        text: `Protocol 30 verified 2,420-byte ML-DSA-44 signature on-chain (${receipt.elapsedMs}ms) — Sub-Vault #${sub.subId} is now ${nextFrozen ? 'FROZEN' : 'ACTIVE'}.`,
       });
     } catch (err) {
       setBanner({
@@ -292,7 +398,7 @@ export default function App() {
           nativeToScVal('Exfiltrate to unapproved address', { type: 'string' }),
         ]);
       } else if (attackKind === 'cap') {
-        label = 'Live Attack #2: Per-Tx Cap Breach (9.00 XLM > 5.00 XLM)';
+        label = 'Live Attack #2: Per-Tx Cap Breach (9.00 XLM > Cap)';
         res = await simulateContractRevert(sandbox.agentKp, sandbox.contractId, 'agent_spend', [
           nativeToScVal(sandbox.subId, { type: 'u64' }),
           Address.fromString(sandbox.merchantKp.publicKey()).toScVal(),
@@ -352,6 +458,24 @@ export default function App() {
     }
   };
 
+  const buildAgentSnippet = (sub: SubVaultView) => {
+    const merchantAddr = sub.merchants[0] || '<APPROVED_MERCHANT_G_ADDRESS>';
+    return `import { BellVaultAgent } from './sdk/bellvault-agent.mjs';
+
+const agent = new BellVaultAgent({
+  contractId: '${activeContractId}',
+  subId: ${sub.subId.toString()}n, // CAP-0084 route: ${shortAddr(sub.muxedAddress, 10, 6)}
+  agentSecret: process.env.AGENT_${sub.subId.toString()}_SECRET, // Delegated Ed25519 key ONLY
+});
+
+const receipt = await agent.payMerchant({
+  merchant: '${merchantAddr}',
+  amountXlm: 1.5,
+  memo: 'Inference API batch #104',
+});
+console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
+  };
+
   const totalCustodied = snapshot
     ? snapshot.subVaults.reduce((acc, s) => acc + s.balance, 0n)
     : 0n;
@@ -378,7 +502,7 @@ export default function App() {
               <span className="badge emerald">CAP-0087 ML-DSA-44</span>
             </div>
             <div className="brand-sub">
-              Post-Quantum Smart Treasury · CAP-0084 Muxed Sub-Accounts · On-Chain AI Agent Spending Guardrails
+              Post-Quantum Smart Treasury · CAP-0084 Muxed Sub-Accounts · Zero-Trust AI Agent SDK
             </div>
           </div>
         </div>
@@ -551,12 +675,75 @@ export default function App() {
                 <Layers size={16} color="#60a5fa" />
                 Isolated AI Agent Sub-Vaults (Single-Contract CAP-0084 Routing)
               </div>
-              <span className="badge">
-                {snapshot ? `${snapshot.subVaults.length} ACTIVE ROUTES` : 'LOADING'}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {mode === 'sandbox' && sandbox && (
+                  <button
+                    className="btn sm"
+                    onClick={handleRotatePqKey}
+                    disabled={Boolean(busyMsg)}
+                  >
+                    <KeyRound size={12} />
+                    Rotate Treasury PQ Key
+                  </button>
+                )}
+                <span className="badge">
+                  {snapshot ? `${snapshot.subVaults.length} ACTIVE ROUTES` : 'LOADING'}
+                </span>
+              </div>
             </div>
 
             <div className="panel-body">
+              {mode === 'sandbox' && sandbox && (
+                <form className="form-grid" onSubmit={handleProvisionNewSubVault}>
+                  <div className="field">
+                    <label>{`New Sub-Vault #${sandbox.nextSubId} Label`}</label>
+                    <input
+                      className="input"
+                      value={newLabel}
+                      onChange={(e) => setNewLabel(e.target.value)}
+                      placeholder="e.g. Quant Execution Bot"
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Per-Tx (XLM)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      value={newPerTx}
+                      onChange={(e) => setNewPerTx(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Daily (XLM)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      step="1"
+                      min="1"
+                      value={newDaily}
+                      onChange={(e) => setNewDaily(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>W… Deposit</label>
+                    <input
+                      className="input"
+                      type="number"
+                      step="1"
+                      min="0"
+                      value={newDeposit}
+                      onChange={(e) => setNewDeposit(e.target.value)}
+                    />
+                  </div>
+                  <button className="btn primary sm" type="submit" disabled={Boolean(busyMsg)}>
+                    <Plus size={13} />
+                    PQ Provision #{sandbox.nextSubId.toString()}
+                  </button>
+                </form>
+              )}
+
               {!snapshot ? (
                 <div style={{ color: 'var(--text-muted)', padding: '20px 0' }}>
                   Fetching live sub-vault state from Stellar Testnet…
@@ -564,21 +751,24 @@ export default function App() {
               ) : (
                 <div className="subvault-list">
                   {snapshot.subVaults.map((sub) => {
+                    const key = sub.subId.toString();
                     const pct =
                       sub.dailyCap > 0n
                         ? Math.min(100, Number((sub.windowSpent * 100n) / sub.dailyCap))
                         : 0;
                     const barCls = sub.frozen ? 'danger' : pct >= 75 ? 'warn' : '';
+                    const snippet = buildAgentSnippet(sub);
+
                     return (
                       <div
-                        key={sub.subId.toString()}
+                        key={key}
                         className={`subvault-card ${sub.frozen ? 'frozen' : ''}`}
                       >
                         <div className="subvault-top">
                           <div>
                             <div className="subvault-name">
                               <span>{sub.label}</span>
-                              <span className="badge cobalt">SUB-ID #{sub.subId.toString()}</span>
+                              <span className="badge cobalt">SUB-ID #{key}</span>
                               <span className={`badge ${sub.frozen ? 'crimson' : 'emerald'}`}>
                                 {sub.frozen ? 'FROZEN (PQ KILL-SWITCH)' : 'ACTIVE'}
                               </span>
@@ -611,9 +801,9 @@ export default function App() {
                           <button
                             className="icon-btn"
                             title="Copy CAP-0084 Muxed Contract Address"
-                            onClick={() => copyText(sub.subId.toString(), sub.muxedAddress)}
+                            onClick={() => copyText(key, sub.muxedAddress)}
                           >
-                            {copiedKey === sub.subId.toString() ? (
+                            {copiedKey === key ? (
                               <Check size={13} color="#34d399" />
                             ) : (
                               <Copy size={13} />
@@ -644,48 +834,99 @@ export default function App() {
                           <div className={`bar-fill ${barCls}`} style={{ width: `${pct}%` }} />
                         </div>
 
-                        <div className="merchant-row">
-                          <span>Approved Merchants:</span>
-                          {sub.merchants.map((m) => (
-                            <span key={m} className="badge">
-                              {merchantLabel(m)} ({shortAddr(m, 4, 4)})
-                            </span>
-                          ))}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div className="merchant-row">
+                            <span>Approved Merchants:</span>
+                            {sub.merchants.map((m) => (
+                              <span key={m} className="badge">
+                                {merchantLabel(m)} ({shortAddr(m, 4, 4)})
+                              </span>
+                            ))}
+                          </div>
+                          <button
+                            className="btn sm"
+                            onClick={() => setSdkOpenSub(sdkOpenSub === key ? null : key)}
+                          >
+                            <Code2 size={12} />
+                            {sdkOpenSub === key ? 'Hide Agent SDK' : 'Agent SDK Snippet'}
+                          </button>
                         </div>
 
-                        {mode === 'sandbox' && sandbox && sub.subId === sandbox.subId && (
+                        {sdkOpenSub === key && (
+                          <div>
+                            <div className="code-drawer">{snippet}</div>
+                            <div style={{ marginTop: 6, display: 'flex', justifyContent: 'flex-end' }}>
+                              <button
+                                className="btn sm"
+                                onClick={() => copyText(`sdk-${key}`, snippet)}
+                              >
+                                {copiedKey === `sdk-${key}` ? (
+                                  <>
+                                    <Check size={12} color="#34d399" /> Copied SDK Snippet
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={12} /> Copy SDK Code
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {mode === 'sandbox' && sandbox && (
                           <div className="subvault-actions">
+                            <input
+                              className="input"
+                              style={{ width: 82 }}
+                              type="number"
+                              step="0.5"
+                              min="0.1"
+                              value={customSpendXlm[key] ?? '2.5'}
+                              onChange={(e) =>
+                                setCustomSpendXlm((prev) => ({ ...prev, [key]: e.target.value }))
+                              }
+                              title="Custom XLM spend amount"
+                            />
                             <button
                               className="btn emerald sm"
-                              onClick={handleSandboxSpend}
+                              onClick={() => handleSandboxSpend(sub)}
                               disabled={Boolean(busyMsg)}
                             >
                               <Send size={12} />
-                              Agent Spend 2.50 XLM
+                              Spend XLM
                             </button>
                             <button
                               className="btn sm"
-                              onClick={handleSandboxMuxedDeposit}
+                              onClick={() => handleSandboxMuxedDeposit(sub)}
                               disabled={Boolean(busyMsg)}
                             >
                               <Layers size={12} />
-                              +10 XLM via W… Muxed
-                            </button>
-                            <button
-                              className={`btn sm ${sub.frozen ? 'emerald' : 'crimson'}`}
-                              onClick={() => handleToggleFreeze(!sub.frozen)}
-                              disabled={Boolean(busyMsg)}
-                            >
-                              {sub.frozen ? <Unlock size={12} /> : <Lock size={12} />}
-                              {sub.frozen ? 'ML-DSA-44 Unfreeze' : 'ML-DSA-44 Kill-Switch'}
+                              +10 W… Muxed
                             </button>
                             <button
                               className="btn sm"
-                              onClick={handleRotatePqKey}
+                              onClick={() => handleRaisePolicy(sub)}
                               disabled={Boolean(busyMsg)}
                             >
-                              <KeyRound size={12} />
-                              Rotate PQ Key
+                              <SlidersHorizontal size={12} />
+                              PQ Raise Cap
+                            </button>
+                            <button
+                              className={`btn sm ${sub.frozen ? 'emerald' : 'crimson'}`}
+                              onClick={() => handleToggleFreeze(sub, !sub.frozen)}
+                              disabled={Boolean(busyMsg)}
+                            >
+                              {sub.frozen ? <Unlock size={12} /> : <Lock size={12} />}
+                              {sub.frozen ? 'PQ Unfreeze' : 'PQ Kill-Switch'}
                             </button>
                           </div>
                         )}
@@ -755,7 +996,7 @@ export default function App() {
                     ) : (
                       <tr>
                         <td colSpan={5} style={{ color: 'var(--text-muted)', padding: '16px' }}>
-                          No spend receipts recorded on this contract yet. Click "Agent Spend 2.50 XLM" in Sandbox mode to execute one live.
+                          No spend receipts recorded on this contract yet. Enter an amount and click "Spend XLM" in Sandbox mode to execute one live.
                         </td>
                       </tr>
                     )}
@@ -902,6 +1143,14 @@ export default function App() {
                 <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 4 }}>
                   One deployed BellVault contract isolates unlimited 64-bit AI agent sub-vaults via{' '}
                   <code>deposit_muxed()</code> and real XLM Stellar Asset Contract transfers.
+                </div>
+              </div>
+
+              <div className="metric-cell">
+                <span>Drop-In AI Agent SDK</span>
+                <strong>npm run demo:agent</strong>
+                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 4 }}>
+                  Autonomous workers import <code>BellVaultAgent</code> from <code>sdk/bellvault-agent.mjs</code> using only a delegated Ed25519 key — never touching treasury or PQ keys.
                 </div>
               </div>
 

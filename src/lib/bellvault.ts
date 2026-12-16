@@ -206,10 +206,12 @@ export interface SandboxSession {
   contractId: string;
   ownerKp: Keypair;
   agentKp: Keypair;
+  agentKeys: Record<string, Keypair>;
   merchantKp: Keypair;
   attackerKp: Keypair;
   pqKp: PqKeypair;
   subId: bigint;
+  nextSubId: bigint;
   muxedAddress: string;
 }
 
@@ -511,11 +513,98 @@ export async function launchInteractiveSandbox(
       contractId,
       ownerKp,
       agentKp,
+      agentKeys: { [String(subId)]: agentKp },
       merchantKp,
       attackerKp,
       pqKp,
       subId,
+      nextSubId: subId + 1n,
       muxedAddress,
+    },
+    receipts,
+  };
+}
+
+/**
+ * Provisions an additional isolated AI Agent Sub-Vault (#1002, #1003, ...) on the
+ * EXACT SAME BellVault contract via FIPS 204 ML-DSA-44 signature + CAP-0084 W... deposit.
+ */
+export async function provisionAdditionalSubVault(
+  session: SandboxSession,
+  currentNonce: bigint,
+  params: {
+    label: string;
+    perTxCapXlm: number;
+    dailyCapXlm: number;
+    initialDepositXlm: number;
+  },
+  onProgress: (step: string) => void
+): Promise<{ session: SandboxSession; receipts: TxReceipt[] }> {
+  const receipts: TxReceipt[] = [];
+  const subId = session.nextSubId;
+  const newAgentKp = Keypair.random();
+
+  onProgress(`1/3 Funding new delegated Agent #${subId} via Friendbot…`);
+  await fundWithFriendbot(newAgentKp.publicKey());
+
+  const perTxCap = BigInt(Math.round(params.perTxCapXlm * 1e7));
+  const dailyCap = BigInt(Math.round(params.dailyCapXlm * 1e7));
+  const depositAmt = BigInt(Math.round(params.initialDepositXlm * 1e7));
+  const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 900);
+
+  onProgress(`2/3 Signing FIPS 204 ML-DSA-44 create_sub_vault for Sub-ID #${subId}…`);
+  const { signature } = signPqAction(session.pqKp.secretKey, {
+    actionCode: ACTION.CREATE_SUB,
+    subId,
+    valA: perTxCap,
+    valB: dailyCap,
+    nonce: currentNonce,
+    expiresAt,
+    extraDigest: hashAddressStrkey(newAgentKp.publicKey()),
+  });
+
+  receipts.push(
+    await invokeContractTx(
+      session.ownerKp,
+      session.contractId,
+      'create_sub_vault',
+      [
+        nativeToScVal(subId, { type: 'u64' }),
+        nativeToScVal(params.label.trim() || `AI Worker #${subId}`, { type: 'string' }),
+        Address.fromString(newAgentKp.publicKey()).toScVal(),
+        nativeToScVal(perTxCap, { type: 'i128' }),
+        nativeToScVal(dailyCap, { type: 'i128' }),
+        xdr.ScVal.scvVec([Address.fromString(session.merchantKp.publicKey()).toScVal()]),
+        nativeToScVal(expiresAt, { type: 'u64' }),
+        xdr.ScVal.scvBytes(Buffer.from(signature)),
+      ],
+      `ML-DSA-44 Create Sub-Vault #${subId} (${params.label})`
+    )
+  );
+
+  if (depositAmt > 0n) {
+    const wAddr = encodeMuxedContractAddress(session.contractId, subId);
+    onProgress(`3/3 Routing ${params.initialDepositXlm} XLM via CAP-0084 ${shortAddr(wAddr, 8, 6)}…`);
+    receipts.push(
+      await invokeContractTx(
+        session.ownerKp,
+        session.contractId,
+        'deposit_muxed',
+        [
+          Address.fromString(session.ownerKp.publicKey()).toScVal(),
+          Address.fromString(wAddr).toScVal(),
+          nativeToScVal(depositAmt, { type: 'i128' }),
+        ],
+        `CAP-0084 Muxed Deposit ${params.initialDepositXlm.toFixed(2)} XLM -> #${subId}`
+      )
+    );
+  }
+
+  return {
+    session: {
+      ...session,
+      agentKeys: { ...session.agentKeys, [String(subId)]: newAgentKp },
+      nextSubId: subId + 1n,
     },
     receipts,
   };
