@@ -28,6 +28,7 @@ Autonomous AI agents increasingly need to pay for compute, inference APIs, and d
 
 ## Live Stellar Testnet Deployment (Verified Protocol 30 "Bell")
 
+- **Live Web Console:** https://oxkirisaki.github.io/bellvault-stellar/
 - **Network:** Stellar Testnet (`Test SDF Network ; September 2015`)
 - **Contract ID:** `CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H`
   - Stellar Lab: https://lab.stellar.org/r/testnet/contract/CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H
