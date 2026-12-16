@@ -6,3 +6,5 @@ contracts/bellvault/target/
 contracts/bellvault/test_snapshots/
 *.log
 .DS_Store
+
+tsconfig.tsbuildinfo
