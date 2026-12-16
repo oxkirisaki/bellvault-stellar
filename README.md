@@ -1,0 +1,106 @@
+# BellVault — Post-Quantum (`ML-DSA-44`) Smart Treasury & AI Agent Spending Vault on Stellar Protocol 30 ("Bell")
+
+> **Built for Stellar Hacks: Full Orbit (Dec 14–29, 2026)**
+> Showcasing **CAP-0087 Native Post-Quantum ML-DSA-44 Verification**, **CAP-0084 Muxed Contract Sub-Accounts (`W...`)**, and **Real On-Chain AI Agent Spending Guardrails** live on **Stellar Testnet Protocol 30**.
+
+## What It Does
+Autonomous AI agents increasingly need to pay for compute, inference APIs, and data feeds — yet handing an LLM a raw private key is an unacceptable security risk, and long-lived institutional treasuries face harvest-now-decrypt-later quantum threats.
+
+**BellVault** solves both problems natively on **Stellar Protocol 30 ("Bell")** inside a single `25 KB` Soroban Rust smart contract (`soroban-sdk 30.0.0`):
+
+1. **CAP-0087 Native Post-Quantum Governance (`env.crypto().ml_dsa_44_verify`)**
+   - Every privileged treasury action (`create_sub_vault`, `update_policy`, `add_merchant`, `remove_merchant`, `set_sub_frozen`, `set_global_freeze`, `rotate_pq_key`, `reclaim_funds`) is signed off-chain with a **real NIST FIPS 204 `ML-DSA-44` keypair** (`1,312`-byte pubkey, `2,420`-byte signature via `@noble/post-quantum`) and verified **natively on-chain** by Stellar Protocol 30's host function.
+   - Domain-separated (`context = "bellvault.p30.v1"`), network-bound (`env.ledger().network_id()`), nonce-protected (`pq_nonce`), and deadline-bounded (`expires_at`) to prevent replay and cross-network attacks.
+2. **CAP-0084 Muxed Contract Sub-Accounts ("One Contract, a Million Agent Vaults")**
+   - Instead of deploying a separate contract per AI agent or team, **one single `BellVault` contract** accepts **CAP-0084 `W...` Muxed Contract Addresses** in `deposit_muxed()`, extracts the 64-bit `sub_id`, and routes real **Stellar Asset Contract (XLM SAC)** tokens into isolated agent sub-vaults.
+3. **Zero-Trust On-Chain AI Agent Spending Guardrails**
+   - Delegated agents authenticate with their own Ed25519 key (`agent.require_auth()`) and can **only** execute `agent_spend()` if **all 5 on-chain invariants pass**:
+     1. Neither Global Circuit Breaker nor Sub-Vault Kill-Switch is frozen (`VaultFrozen` / `GlobalEmergencyFreeze`).
+     2. Recipient is in the on-chain Approved Merchant Allowlist (`MerchantNotApproved`).
+     3. Transfer amount `<= per_tx_cap` (`PerTxCapExceeded`).
+     4. Rolling 24-hour window `window_spent + amount <= daily_cap` (`DailyBudgetExceeded`).
+     5. Isolated sub-vault balance `>= amount` (`InsufficientSubBalance`).
+4. **Zero-Friction Live Testnet Console + Live Red-Team Attack Lab**
+   - Immediately reads live on-chain state from our deployed Testnet showcase contract.
+   - Includes a **1-Click Interactive Testnet Sandbox** (Friendbot-funded in browser, zero wallet extensions required) that deploys a fresh `BellVault` instance from our uploaded Testnet WASM, generates a browser FIPS 204 `ML-DSA-44` keypair, routes a real `W...` muxed deposit, executes real agent spends, rotates the PQ key live, and fires **4 real Red-Team Attacks** directly against Stellar Testnet RPC.
+
+---
+
+## Live Stellar Testnet Deployment (Verified Protocol 30 "Bell")
+
+- **Network:** Stellar Testnet (`Test SDF Network ; September 2015`)
+- **Contract ID:** `CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H`
+  - Stellar Lab: https://lab.stellar.org/r/testnet/contract/CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H
+- **WASM Hash:** `a33d6574ec3a7fc4e686e4b1cc20459a5d71f2c779d0a4432eb065fe1374410e` (`25,050` bytes optimized, 17 exported functions)
+- **XLM Native SAC (Testnet):** `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
+- **Verified Testnet Transactions (Click to inspect on Stellar Expert):**
+  - Upload WASM: https://stellar.expert/explorer/testnet/tx/3fa4c36d8a9d6e5fedafe8775842a686b937b94b6fc265e68a86c8fa98e27c23
+  - Deploy Contract: https://stellar.expert/explorer/testnet/tx/c6a06d210c7a4141036a8af988b17009bcdcb7d386890152f7725ce36b92f9af
+  - Initialize with `ML-DSA-44` Key: https://stellar.expert/explorer/testnet/tx/ebc4525f16eec6d4215ec66c17e6247a0ab53b10c64a0a0f0be7ab02602d6af7
+  - `ML-DSA-44` Create Sub-Vault `#1001`: https://stellar.expert/explorer/testnet/tx/759a0eaa2afedcbd36c0bb3d26b4afc092121da78742ce7d47fb5dff29b2ab43
+  - `CAP-0084` Muxed Deposit (`15 XLM` -> `WCTT3VMIXJGI...`): https://stellar.expert/explorer/testnet/tx/34ab062aa6ebc4b4ab6bd2e211e4acecb92e6687b4918c7249390beb51740b0e
+  - Delegated `agent_spend` (`3.5 XLM` to Approved Merchant): https://stellar.expert/explorer/testnet/tx/ab4b79d52f132f7f5f72ed394cb771930a2a83b85085f96db48f1bcde212bee3
+  - `ML-DSA-44` Emergency Kill-Switch Freeze (`#1003`): https://stellar.expert/explorer/testnet/tx/a4390688147f215fb9e2206f1227959ff91c27daa689681c86c652b5bada0966
+- **Full Verified Manifest:** [`src/data/testnet-deployment.json`](./src/data/testnet-deployment.json)
+
+---
+
+## How to Run
+
+### Prerequisites
+- Node.js `>= 22.12` (tested on `v24.14.1`)
+- *(Optional, for rebuilding/testing the Soroban contract)* Rust stable + `wasm32v1-none` target + `stellar-cli >= 30.0.1`
+
+### 1. Start the Live Web Console (One Command)
+```bash
+npm install
+npm run dev
+```
+Open `http://localhost:5173`. No `.env` file or secret keys are required — the console connects directly to `https://soroban-testnet.stellar.org` and uses public Testnet Friendbot funding for interactive sandboxes.
+
+### 2. Run Soroban Rust Unit & Adversarial Tests (0 Warnings)
+```bash
+cd contracts/bellvault
+cargo test
+```
+Tests full Protocol 30 lifecycle: `ML-DSA-44` verification, `CAP-0084` `MuxedAddress` deposit routing, `PerTxCapExceeded`, `DailyBudgetExceeded` + 24h rolling window reset, `MerchantNotApproved`, 1-bit corrupted `ML-DSA-44` signature host trap, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, live `rotate_pq_key`, and `reclaim_funds`.
+
+### 3. Build & Deploy Your Own Instance on Testnet
+```bash
+cd contracts/bellvault
+stellar contract build
+stellar keys generate deployer --network testnet --fund
+stellar contract deploy --wasm target/wasm32v1-none/release/bellvault.wasm --source-account deployer --network testnet
+```
+Then run the live end-to-end verification script against your new contract ID:
+```bash
+BELLVAULT_CONTRACT_ID=<YOUR_CONTRACT_ID> npm run verify:testnet
+```
+
+---
+
+## Project Structure
+```text
+contracts/bellvault/
+  src/
+    lib.rs        # 17 exported Soroban Protocol 30 entrypoints
+    pq.rs         # CAP-0087 ML-DSA-44 canonical 125-byte payload + host verification
+    types.rs      # VaultConfig, SubVault, SpendReceipt, DataKey storage structs
+    errors.rs     # Typed BellVaultError enum (#1–#16)
+    events.rs     # Protocol 30 #[contractevent] definitions (0 deprecation warnings)
+    test.rs       # 5 comprehensive happy-path & red-team FIPS 204 unit tests
+scripts/
+  verify-testnet.mjs   # Full live Testnet deployment verifier & 4-attack red-team suite
+src/
+  lib/bellvault.ts     # Typed @stellar/stellar-sdk 17.4.0 + @noble/post-quantum client
+  App.tsx              # Institutional Treasury & Post-Quantum Policy Console
+  data/testnet-deployment.json  # Public verified Testnet deployment & TX proof manifest
+```
+
+## Honest Scope & Disclosures
+- Deployed and verified on **Stellar Testnet Protocol 30** using the native Testnet XLM Stellar Asset Contract (`CDLZFC3S...`).
+- Unaudited hackathon smart contract — intended for Testnet demonstration and security review prior to any Mainnet treasury custody.
+- All cryptographic keys, `ML-DSA-44` signatures, `W...` Muxed Contract Addresses, Soroban contract state, XLM transfers, and red-team reverts are **100% real and live on Stellar Testnet** (zero mocked transactions).
+
+## License
+MIT

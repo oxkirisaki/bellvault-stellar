@@ -1,0 +1,30 @@
+{
+  "name": "bellvault-stellar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BellVault: Post-Quantum (ML-DSA-44) Smart Treasury with CAP-0084 Muxed Sub-Accounts and On-Chain AI Agent Spending Limits on Stellar Protocol 30.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "verify:testnet": "node scripts/verify-testnet.mjs",
+    "seed:showcase": "node scripts/seed-showcase.mjs"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.5.4",
+    "@stellar/stellar-sdk": "^17.4.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-node-polyfills": "^0.23.0"
+  }
+}
