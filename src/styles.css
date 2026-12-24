@@ -99,7 +99,8 @@ code,
   letter-spacing: -0.02em;
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
 
 .brand-sub {
@@ -127,6 +128,8 @@ code,
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
   border: 1px solid var(--border-strong);
   background: var(--surface-raised);
   color: var(--text-muted);
@@ -291,6 +294,7 @@ code,
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
   margin-bottom: 4px;
 }
@@ -309,6 +313,10 @@ code,
   align-items: start;
 }
 
+.main-grid > * {
+  min-width: 0;
+}
+
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -321,7 +329,8 @@ code,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.015);
@@ -363,7 +372,8 @@ code,
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   margin-bottom: 10px;
 }
 
@@ -373,7 +383,8 @@ code,
   font-weight: 700;
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .muxed-box {
@@ -417,6 +428,7 @@ code,
 .metric-cell strong {
   font-family: var(--mono);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
@@ -480,7 +492,8 @@ code,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   margin-bottom: 6px;
 }
 
@@ -508,6 +521,12 @@ code,
 }
 
 /* Tables */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -529,6 +548,7 @@ code,
   padding: 9px 10px;
   border-bottom: 1px solid rgba(35, 45, 63, 0.65);
   vertical-align: top;
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table tr:last-child td {
@@ -563,6 +583,7 @@ code,
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -675,11 +696,26 @@ code,
   }
 }
 
+@media (max-width: 780px) {
+  .form-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 @media (max-width: 640px) {
+  .app-shell {
+    padding: 12px 12px 36px;
+  }
   .kpi-grid {
     grid-template-columns: 1fr;
   }
   .subvault-metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .form-grid {
     grid-template-columns: 1fr;
   }
 }

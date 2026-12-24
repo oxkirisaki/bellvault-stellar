@@ -75,20 +75,26 @@ npm run dev
 ```
 Open `http://localhost:5173`. No `.env` file or secret keys are required — the console connects directly to `https://soroban-testnet.stellar.org` and uses public Testnet Friendbot funding for interactive sandboxes.
 
-### 2. Run Soroban Rust Unit & Adversarial Tests (0 Warnings)
+### 2. Run Soroban Rust Unit & Adversarial Tests (17/17 Passing, 0 Warnings)
 ```bash
 cd contracts/bellvault
 cargo test
 ```
-Tests full Protocol 30 lifecycle: `ML-DSA-44` verification, `CAP-0084` `MuxedAddress` deposit routing, `PerTxCapExceeded`, `DailyBudgetExceeded` + 24h rolling window reset, `MerchantNotApproved`, 1-bit corrupted `ML-DSA-44` signature host trap, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, live `rotate_pq_key`, and `reclaim_funds`.
+Covers every `BellVaultError` invariant (`#1`–`#16`): `ML-DSA-44` verification, `CAP-0084` `MuxedAddress` deposit routing & invalid target rejection, `PerTxCapExceeded`, `DailyBudgetExceeded` + exact `86,400s` rolling window boundary, `MerchantNotApproved` & duplicate merchant rejection, `InsufficientSubBalance` & cross-vault isolation, `InvalidAmount` across all entrypoints, `InvalidPolicy` bounds, init guards, 1-bit corrupted `ML-DSA-44` signature host trap, nonce replay trap, cross-network replay trap, old key rejection after live rotation, policy tightening, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, `reclaim_funds`, and `get_recent_spends` pagination (`<= 50`, descending).
 
-### 3. Run the Autonomous AI Agent SDK Demo Live on Stellar Testnet
+### 3. Run the `BellVaultAgent` SDK Unit Tests (10/10 Passing)
+```bash
+npm run test:sdk
+```
+Verifies `CAP-0084` muxed StrKey encoding (including max `u64` boundary), constructor validation, pre-spend policy guardrail checks, Soroban simulation revert error propagation, and native `ScVal` response decoding.
+
+### 4. Run the Autonomous AI Agent SDK Demo Live on Stellar Testnet
 ```bash
 npm run demo:agent
 ```
 Demonstrates `BellVaultAgent` (`sdk/bellvault-agent.mjs`): deploys a fresh Protocol 30 vault, funds Agent `#2048` via CAP-0084 `W...` muxed deposit, settles a legitimate API payment, and proves both a simulated **prompt-injection exfiltration (`Error #11`)** and **runaway loop over-cap spend (`Error #9`)** revert on-chain.
 
-### 4. Build & Deploy Your Own Instance on Testnet
+### 5. Build & Deploy Your Own Instance on Testnet
 ```bash
 cd contracts/bellvault
 stellar contract build
@@ -111,14 +117,22 @@ contracts/bellvault/
     types.rs      # VaultConfig, SubVault, SpendReceipt, DataKey storage structs
     errors.rs     # Typed BellVaultError enum (#1–#16)
     events.rs     # Protocol 30 #[contractevent] definitions (0 deprecation warnings)
-    test.rs       # 5 comprehensive happy-path & red-team FIPS 204 unit tests
+    test.rs       # 17 happy-path & adversarial FIPS 204 unit tests
+sdk/
+  bellvault-agent.mjs  # Drop-in zero-trust AI agent SDK (delegated Ed25519 only)
+tests/
+  bellvault-agent.test.mjs  # 10 SDK unit tests (node --test)
 scripts/
   verify-testnet.mjs   # Full live Testnet deployment verifier & 4-attack red-team suite
 src/
   lib/bellvault.ts     # Typed @stellar/stellar-sdk 17.4.0 + @noble/post-quantum client
   App.tsx              # Institutional Treasury & Post-Quantum Policy Console
   data/testnet-deployment.json  # Public verified Testnet deployment & TX proof manifest
+SECURITY.md            # Threat model, BV1 payload table, error matrix & honest findings
 ```
+
+## Security Policy & Threat Model
+See [`SECURITY.md`](./SECURITY.md) for the complete trust boundary, `BV1\0` 125-byte canonical payload specification, all 16 `BellVaultError` invariants mapped to unit tests, and **honest internal audit findings** (`BV-F01`–`BV-F04`), including the `BV2\0` roadmap upgrade binding `env.current_contract_address()`.
 
 ## Honest Scope & Disclosures
 - Deployed and verified on **Stellar Testnet Protocol 30** using the native Testnet XLM Stellar Asset Contract (`CDLZFC3S...`).

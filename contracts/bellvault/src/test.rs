@@ -354,3 +354,605 @@ fn test_expired_pq_signature_and_global_freeze_and_merchant_revocation() {
     let rev_res = client.try_agent_spend(&5005, &merchant, &5_000_000, &String::from_str(&env, "After revoke"));
     assert_eq!(rev_res, Err(Ok(BellVaultError::MerchantNotApproved)));
 }
+
+fn create_test_sub_vault(
+    env: &Env,
+    client: &BellVaultContractClient<'static>,
+    contract_id: &Address,
+    sk: &SigningKey<MlDsa44>,
+    sub_id: u64,
+    label: &str,
+    agent: &Address,
+    merchants: &Vec<Address>,
+    per_tx_cap: i128,
+    daily_cap: i128,
+    nonce: u64,
+) {
+    let expires_at = env.ledger().timestamp() + 300;
+    let digest = env.as_contract(contract_id, || crate::pq::hash_address(env, agent));
+    let payload = client.preview_pq_payload(
+        &(ACTION_CREATE_SUB as u32),
+        &sub_id,
+        &per_tx_cap,
+        &daily_cap,
+        &nonce,
+        &expires_at,
+        &digest,
+    );
+    let sig = BytesN::from_array(env, &sign_pq(sk, &payload));
+    client.create_sub_vault(
+        &sub_id,
+        &String::from_str(env, label),
+        agent,
+        &per_tx_cap,
+        &daily_cap,
+        merchants,
+        &expires_at,
+        &sig,
+    );
+}
+
+#[test]
+fn test_init_guards_and_uninitialized_views() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_797_000_000;
+        li.sequence_number = 500_000;
+    });
+
+    let token_admin = Address::generate(&env);
+    let token_id = env.register_stellar_asset_contract_v2(token_admin).address();
+    let contract_id = env.register(BellVaultContract, ());
+    let client = BellVaultContractClient::new(&env, &contract_id);
+    let owner = Address::generate(&env);
+    let agent = Address::generate(&env);
+    let (sk, pk) = make_pq_keypair(0x51);
+    let pk_bn = BytesN::from_array(&env, &pk);
+
+    // Uninitialized reads and actions fail cleanly
+    assert_eq!(client.try_get_config(), Err(Ok(BellVaultError::NotInitialized)));
+    assert_eq!(client.list_sub_vaults().len(), 0);
+    assert_eq!(client.get_recent_spends(&10).len(), 0);
+
+    let expires_at = env.ledger().timestamp() + 300;
+    let digest = env.as_contract(&contract_id, || crate::pq::hash_address(&env, &agent));
+    let payload = client.preview_pq_payload(
+        &(ACTION_CREATE_SUB as u32),
+        &100,
+        &10_000_000,
+        &50_000_000,
+        &0,
+        &expires_at,
+        &digest,
+    );
+    let uninit_create = client.try_create_sub_vault(
+        &100,
+        &String::from_str(&env, "Pre-Init"),
+        &agent,
+        &10_000_000,
+        &50_000_000,
+        &Vec::new(&env),
+        &expires_at,
+        &BytesN::from_array(&env, &sign_pq(&sk, &payload)),
+    );
+    assert_eq!(uninit_create, Err(Ok(BellVaultError::NotInitialized)));
+
+    // First initialize succeeds; second initialize MUST reject with AlreadyInitialized
+    client.initialize(&owner, &token_id, &pk_bn);
+    assert_eq!(
+        client.try_initialize(&owner, &token_id, &pk_bn),
+        Err(Ok(BellVaultError::AlreadyInitialized))
+    );
+}
+
+#[test]
+#[should_panic]
+fn test_replayed_pq_signature_panics_after_nonce_increment() {
+    let (env, client, contract_id, _owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent = Address::generate(&env);
+    let expires_at = env.ledger().timestamp() + 300;
+    let digest = env.as_contract(&contract_id, || crate::pq::hash_address(&env, &agent));
+
+    let payload = client.preview_pq_payload(
+        &(ACTION_CREATE_SUB as u32),
+        &6006,
+        &25_000_000,
+        &100_000_000,
+        &0,
+        &expires_at,
+        &digest,
+    );
+    let sig = BytesN::from_array(&env, &sign_pq(&sk, &payload));
+    client.create_sub_vault(
+        &6006,
+        &String::from_str(&env, "First"),
+        &agent,
+        &25_000_000,
+        &100_000_000,
+        &Vec::new(&env),
+        &expires_at,
+        &sig,
+    );
+
+    // Replay the EXACT same nonce-0 signature for a new sub_id after pq_nonce incremented to 1 -> host trap!
+    client.create_sub_vault(
+        &6007,
+        &String::from_str(&env, "Replayed"),
+        &agent,
+        &25_000_000,
+        &100_000_000,
+        &Vec::new(&env),
+        &expires_at,
+        &sig,
+    );
+}
+
+#[test]
+fn test_sub_vault_existence_and_policy_bounds() {
+    let (env, client, contract_id, _owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent = Address::generate(&env);
+    let expires_at = env.ledger().timestamp() + 300;
+    let digest = env.as_contract(&contract_id, || crate::pq::hash_address(&env, &agent));
+    let dummy_sig = BytesN::from_array(&env, &[0u8; 2420]);
+
+    // Missing sub-vault lookup
+    assert_eq!(client.try_get_sub_vault(&9999), Err(Ok(BellVaultError::SubVaultNotFound)));
+
+    // Invalid policy bounds on create_sub_vault
+    assert_eq!(
+        client.try_create_sub_vault(
+            &7001,
+            &String::from_str(&env, "Bad1"),
+            &agent,
+            &0,
+            &100_000_000,
+            &Vec::new(&env),
+            &expires_at,
+            &dummy_sig,
+        ),
+        Err(Ok(BellVaultError::InvalidPolicy))
+    );
+    assert_eq!(
+        client.try_create_sub_vault(
+            &7001,
+            &String::from_str(&env, "Bad2"),
+            &agent,
+            &50_000_000,
+            &0,
+            &Vec::new(&env),
+            &expires_at,
+            &dummy_sig,
+        ),
+        Err(Ok(BellVaultError::InvalidPolicy))
+    );
+    assert_eq!(
+        client.try_create_sub_vault(
+            &7001,
+            &String::from_str(&env, "Bad3"),
+            &agent,
+            &60_000_000,
+            &50_000_000,
+            &Vec::new(&env),
+            &expires_at,
+            &dummy_sig,
+        ),
+        Err(Ok(BellVaultError::InvalidPolicy))
+    );
+
+    // Valid sub-vault creation, then duplicate ID rejected
+    let payload = client.preview_pq_payload(
+        &(ACTION_CREATE_SUB as u32),
+        &7001,
+        &25_000_000,
+        &100_000_000,
+        &0,
+        &expires_at,
+        &digest,
+    );
+    let sig = BytesN::from_array(&env, &sign_pq(&sk, &payload));
+    client.create_sub_vault(
+        &7001,
+        &String::from_str(&env, "Valid"),
+        &agent,
+        &25_000_000,
+        &100_000_000,
+        &Vec::new(&env),
+        &expires_at,
+        &sig,
+    );
+    assert_eq!(
+        client.try_create_sub_vault(
+            &7001,
+            &String::from_str(&env, "Dup"),
+            &agent,
+            &25_000_000,
+            &100_000_000,
+            &Vec::new(&env),
+            &expires_at,
+            &sig,
+        ),
+        Err(Ok(BellVaultError::SubVaultAlreadyExists))
+    );
+
+    // Invalid policy bounds on update_policy
+    assert_eq!(
+        client.try_update_policy(&7001, &80_000_000, &50_000_000, &expires_at, &dummy_sig),
+        Err(Ok(BellVaultError::InvalidPolicy))
+    );
+    assert_eq!(
+        client.try_update_policy(&7001, &-1, &50_000_000, &expires_at, &dummy_sig),
+        Err(Ok(BellVaultError::InvalidPolicy))
+    );
+}
+
+#[test]
+fn test_exact_24h_rolling_window_boundary() {
+    let (env, client, contract_id, owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent = Address::generate(&env);
+    let merchant = Address::generate(&env);
+    let mut merchants = Vec::new(&env);
+    merchants.push_back(merchant.clone());
+
+    let start_ts = env.ledger().timestamp();
+    create_test_sub_vault(
+        &env,
+        &client,
+        &contract_id,
+        &sk,
+        7100,
+        "Boundary Bot",
+        &agent,
+        &merchants,
+        50_000_000,
+        50_000_000,
+        0,
+    );
+    client.deposit(&owner, &7100, &200_000_000);
+
+    // Consume full 50M daily budget
+    client.agent_spend(&7100, &merchant, &50_000_000, &String::from_str(&env, "Day 0 full"));
+
+    // At start_ts + DAY_SECONDS - 1, window MUST NOT reset
+    env.ledger().with_mut(|li| li.timestamp = start_ts + DAY_SECONDS - 1);
+    let still_blocked = client.try_agent_spend(
+        &7100,
+        &merchant,
+        &1_000_000,
+        &String::from_str(&env, "1s too early"),
+    );
+    assert_eq!(still_blocked, Err(Ok(BellVaultError::DailyBudgetExceeded)));
+
+    // At exact start_ts + DAY_SECONDS, window resets and spend succeeds
+    env.ledger().with_mut(|li| li.timestamp = start_ts + DAY_SECONDS);
+    let receipt = client.agent_spend(
+        &7100,
+        &merchant,
+        &50_000_000,
+        &String::from_str(&env, "Exact boundary ok"),
+    );
+    assert_eq!(receipt.amount, 50_000_000);
+    let after = client.get_sub_vault(&7100);
+    assert_eq!(after.window_start, start_ts + DAY_SECONDS);
+    assert_eq!(after.window_spent, 50_000_000);
+}
+
+#[test]
+fn test_insufficient_balance_and_sub_vault_isolation() {
+    let (env, client, contract_id, owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent_a = Address::generate(&env);
+    let agent_b = Address::generate(&env);
+    let merchant = Address::generate(&env);
+    let mut merchants = Vec::new(&env);
+    merchants.push_back(merchant.clone());
+
+    create_test_sub_vault(
+        &env,
+        &client,
+        &contract_id,
+        &sk,
+        8001,
+        "Agent A",
+        &agent_a,
+        &merchants,
+        50_000_000,
+        100_000_000,
+        0,
+    );
+    create_test_sub_vault(
+        &env,
+        &client,
+        &contract_id,
+        &sk,
+        8002,
+        "Agent B",
+        &agent_b,
+        &merchants,
+        50_000_000,
+        100_000_000,
+        1,
+    );
+
+    // Fund A heavily (100M) and B lightly (10M) on the SAME contract
+    client.deposit(&owner, &8001, &100_000_000);
+    client.deposit(&owner, &8002, &10_000_000);
+
+    // Agent B cannot draw from Agent A's pool even though the contract holds 110M total
+    let spend_res = client.try_agent_spend(
+        &8002,
+        &merchant,
+        &15_000_000,
+        &String::from_str(&env, "Cross-vault drain attempt"),
+    );
+    assert_eq!(spend_res, Err(Ok(BellVaultError::InsufficientSubBalance)));
+
+    // Owner reclaim exceeding B's balance MUST also fail
+    let expires_at = env.ledger().timestamp() + 300;
+    let rec_digest = env.as_contract(&contract_id, || crate::pq::hash_address(&env, &owner));
+    let p_rec = client.preview_pq_payload(
+        &(ACTION_RECLAIM_FUNDS as u32),
+        &8002,
+        &20_000_000,
+        &0,
+        &2,
+        &expires_at,
+        &rec_digest,
+    );
+    let reclaim_res = client.try_reclaim_funds(
+        &8002,
+        &owner,
+        &20_000_000,
+        &expires_at,
+        &BytesN::from_array(&env, &sign_pq(&sk, &p_rec)),
+    );
+    assert_eq!(reclaim_res, Err(Ok(BellVaultError::InsufficientSubBalance)));
+
+    // Agent A's balance remains completely untouched
+    assert_eq!(client.get_sub_vault(&8001).balance, 100_000_000);
+    assert_eq!(client.get_sub_vault(&8002).balance, 10_000_000);
+}
+
+#[test]
+fn test_invalid_amounts_rejected_across_entrypoints() {
+    let (env, client, contract_id, owner, _token_id, _tc, _sac, _sk) = setup_env();
+    let merchant = Address::generate(&env);
+    let muxed = MuxedAddress::new(contract_id, 9001u64);
+    let expires_at = env.ledger().timestamp() + 300;
+    let dummy_sig = BytesN::from_array(&env, &[0u8; 2420]);
+
+    for bad in [0i128, -1i128, -50_000_000i128] {
+        assert_eq!(
+            client.try_deposit(&owner, &9001, &bad),
+            Err(Ok(BellVaultError::InvalidAmount))
+        );
+        assert_eq!(
+            client.try_deposit_muxed(&owner, &muxed, &bad),
+            Err(Ok(BellVaultError::InvalidAmount))
+        );
+        assert_eq!(
+            client.try_agent_spend(&9001, &merchant, &bad, &String::from_str(&env, "bad")),
+            Err(Ok(BellVaultError::InvalidAmount))
+        );
+        assert_eq!(
+            client.try_reclaim_funds(&9001, &owner, &bad, &expires_at, &dummy_sig),
+            Err(Ok(BellVaultError::InvalidAmount))
+        );
+    }
+}
+
+#[test]
+fn test_invalid_muxed_target_rejected() {
+    let (env, client, contract_id, owner, _token_id, _tc, _sac, _sk) = setup_env();
+    let foreign_contract = Address::generate(&env);
+    let wrong_muxed = MuxedAddress::new(foreign_contract, 1001u64);
+
+    assert_eq!(
+        client.try_deposit_muxed(&owner, &wrong_muxed, &10_000_000),
+        Err(Ok(BellVaultError::InvalidMuxedTarget))
+    );
+
+    // Right contract address, but non-existent sub_id fails with SubVaultNotFound
+    let unknown_sub_muxed = MuxedAddress::new(contract_id, 424242u64);
+    assert_eq!(
+        client.try_deposit_muxed(&owner, &unknown_sub_muxed, &10_000_000),
+        Err(Ok(BellVaultError::SubVaultNotFound))
+    );
+}
+
+#[test]
+fn test_duplicate_merchant_rejected() {
+    let (env, client, contract_id, _owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent = Address::generate(&env);
+    let merchant = Address::generate(&env);
+    let mut merchants = Vec::new(&env);
+    merchants.push_back(merchant.clone());
+
+    create_test_sub_vault(
+        &env,
+        &client,
+        &contract_id,
+        &sk,
+        9100,
+        "Merchant Guard",
+        &agent,
+        &merchants,
+        25_000_000,
+        100_000_000,
+        0,
+    );
+
+    let expires_at = env.ledger().timestamp() + 300;
+    let m_digest = env.as_contract(&contract_id, || crate::pq::hash_address(&env, &merchant));
+    let p_add = client.preview_pq_payload(
+        &(ACTION_ADD_MERCHANT as u32),
+        &9100,
+        &0,
+        &0,
+        &1,
+        &expires_at,
+        &m_digest,
+    );
+    let dup_res = client.try_add_merchant(
+        &9100,
+        &merchant,
+        &expires_at,
+        &BytesN::from_array(&env, &sign_pq(&sk, &p_add)),
+    );
+    assert_eq!(dup_res, Err(Ok(BellVaultError::MerchantAlreadyApproved)));
+}
+
+#[test]
+#[should_panic]
+fn test_old_pq_key_rejected_after_rotation() {
+    let (env, client, contract_id, _owner, _token_id, _tc, _sac, sk1) = setup_env();
+    let expires_at = env.ledger().timestamp() + 300;
+    let (_sk2, pk2) = make_pq_keypair(0xAA);
+    let pk2_bn = BytesN::from_array(&env, &pk2);
+    let pk2_digest = env.as_contract(&contract_id, || crate::pq::hash_pq_pubkey(&env, &pk2_bn));
+
+    let p_rot = client.preview_pq_payload(
+        &(ACTION_ROTATE_PQ_KEY as u32),
+        &0,
+        &0,
+        &0,
+        &0,
+        &expires_at,
+        &pk2_digest,
+    );
+    client.rotate_pq_key(&pk2_bn, &expires_at, &BytesN::from_array(&env, &sign_pq(&sk1, &p_rot)));
+
+    // Attempting global freeze with revoked old key sk1 at the new nonce 1 MUST panic!
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+    let p_old = client.preview_pq_payload(
+        &(ACTION_GLOBAL_FREEZE as u32),
+        &0,
+        &1,
+        &0,
+        &1,
+        &expires_at,
+        &zero,
+    );
+    client.set_global_freeze(&true, &expires_at, &BytesN::from_array(&env, &sign_pq(&sk1, &p_old)));
+}
+
+#[test]
+fn test_update_policy_tightening_blocks_spend() {
+    let (env, client, contract_id, owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent = Address::generate(&env);
+    let merchant = Address::generate(&env);
+    let mut merchants = Vec::new(&env);
+    merchants.push_back(merchant.clone());
+
+    create_test_sub_vault(
+        &env,
+        &client,
+        &contract_id,
+        &sk,
+        9200,
+        "Policy Bot",
+        &agent,
+        &merchants,
+        50_000_000,
+        100_000_000,
+        0,
+    );
+    client.deposit(&owner, &9200, &100_000_000);
+    client.agent_spend(&9200, &merchant, &30_000_000, &String::from_str(&env, "Before tighten"));
+
+    // Tighten policy to 10M per-tx, 25M daily (already spent 30M today!)
+    let expires_at = env.ledger().timestamp() + 300;
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+    let p_upd = client.preview_pq_payload(
+        &(ACTION_UPDATE_POLICY as u32),
+        &9200,
+        &10_000_000,
+        &25_000_000,
+        &1,
+        &expires_at,
+        &zero,
+    );
+    let updated = client.update_policy(
+        &9200,
+        &10_000_000,
+        &25_000_000,
+        &expires_at,
+        &BytesN::from_array(&env, &sign_pq(&sk, &p_upd)),
+    );
+    assert_eq!(updated.per_tx_cap, 10_000_000);
+    assert_eq!(updated.daily_cap, 25_000_000);
+
+    // Above new per-tx cap -> PerTxCapExceeded
+    assert_eq!(
+        client.try_agent_spend(&9200, &merchant, &15_000_000, &String::from_str(&env, "Too big")),
+        Err(Ok(BellVaultError::PerTxCapExceeded))
+    );
+    // Within new per-tx cap, but window_spent (30M) already exceeds tightened daily_cap (25M)
+    assert_eq!(
+        client.try_agent_spend(&9200, &merchant, &5_000_000, &String::from_str(&env, "Over tight daily")),
+        Err(Ok(BellVaultError::DailyBudgetExceeded))
+    );
+}
+
+#[test]
+#[should_panic]
+fn test_cross_network_replay_panics_host() {
+    let (env, client, _contract_id, _owner, _token_id, _tc, _sac, sk) = setup_env();
+    let expires_at = env.ledger().timestamp() + 300;
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+
+    // Sign payload against network A (default)
+    let p_net_a = client.preview_pq_payload(
+        &(ACTION_GLOBAL_FREEZE as u32),
+        &0,
+        &1,
+        &0,
+        &0,
+        &expires_at,
+        &zero,
+    );
+    let sig_net_a = BytesN::from_array(&env, &sign_pq(&sk, &p_net_a));
+
+    // Switch ledger network_id to network B -> host ML-DSA-44 verification MUST trap!
+    env.ledger().with_mut(|li| {
+        li.network_id = [0x77u8; 32];
+    });
+    client.set_global_freeze(&true, &expires_at, &sig_net_a);
+}
+
+#[test]
+fn test_get_recent_spends_descending_and_capped_at_50() {
+    let (env, client, contract_id, owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent = Address::generate(&env);
+    let merchant = Address::generate(&env);
+    let mut merchants = Vec::new(&env);
+    merchants.push_back(merchant.clone());
+
+    create_test_sub_vault(
+        &env,
+        &client,
+        &contract_id,
+        &sk,
+        9300,
+        "High-Freq Bot",
+        &agent,
+        &merchants,
+        10_000_000,
+        200_000_000,
+        0,
+    );
+    client.deposit(&owner, &9300, &200_000_000);
+
+    for _ in 0..55 {
+        client.agent_spend(&9300, &merchant, &1_000_000, &String::from_str(&env, "tick"));
+    }
+
+    let capped = client.get_recent_spends(&100);
+    assert_eq!(capped.len(), 50);
+    assert_eq!(capped.get(0).unwrap().seq, 55);
+    assert_eq!(capped.get(49).unwrap().seq, 6);
+
+    let top5 = client.get_recent_spends(&5);
+    assert_eq!(top5.len(), 5);
+    assert_eq!(top5.get(0).unwrap().seq, 55);
+    assert_eq!(top5.get(4).unwrap().seq, 51);
+}

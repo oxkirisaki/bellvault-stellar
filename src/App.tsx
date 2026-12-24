@@ -661,7 +661,7 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
           <div className="kpi-value">
             {snapshot ? (snapshot.config.globalFrozen ? 'GLOBAL HALT' : 'ENFORCING') : '—'}
           </div>
-          <div className="kpi-meta">Per-tx cap · 24h rolling cap · Merchant allowlist</div>
+          <div className="kpi-meta">Per-tx · 24h rolling · Allowlist</div>
         </div>
       </section>
 
@@ -675,7 +675,7 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
                 <Layers size={16} color="#60a5fa" />
                 Isolated AI Agent Sub-Vaults (Single-Contract CAP-0084 Routing)
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {mode === 'sandbox' && sandbox && (
                   <button
                     className="btn sm"
@@ -783,7 +783,12 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
                           <div style={{ textAlign: 'right' }}>
                             <div
                               className="mono"
-                              style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text)' }}
+                              style={{
+                                fontSize: '16px',
+                                fontWeight: 700,
+                                color: 'var(--text)',
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
                             >
                               {formatXlm(sub.balance)}
                             </div>
@@ -962,6 +967,7 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
             </div>
 
             <div className="panel-body" style={{ padding: 0 }}>
+              <div className="table-scroll">
               {ledgerTab === 'spends' ? (
                 <table className="data-table">
                   <thead>
@@ -1033,6 +1039,7 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
                   </tbody>
                 </table>
               )}
+              </div>
             </div>
           </section>
         </div>

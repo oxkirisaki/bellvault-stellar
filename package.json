@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "verify:testnet": "node scripts/verify-testnet.mjs",
-    "demo:agent": "node examples/ai-agent-runner.mjs"
+    "demo:agent": "node examples/ai-agent-runner.mjs",
+    "test:sdk": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "^0.5.4",

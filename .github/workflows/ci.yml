@@ -29,4 +29,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Run BellVaultAgent SDK unit tests
+        run: npm run test:sdk
       - run: npm run build
