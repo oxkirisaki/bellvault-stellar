@@ -6,6 +6,16 @@
 [![CI — Soroban Rust + Web Console](https://github.com/oxkirisaki/bellvault-stellar/actions/workflows/ci.yml/badge.svg)](https://github.com/oxkirisaki/bellvault-stellar/actions/workflows/ci.yml)
 [![Live Console](https://img.shields.io/badge/Live%20Console-GitHub%20Pages-10B981)](https://oxkirisaki.github.io/bellvault-stellar/)
 
+## Live Console Preview (Stellar Testnet Protocol 30)
+
+![BellVault Live Console — KPI Strip, CAP-0084 Sub-Vaults & Red-Team Security Lab](./docs/01-live-console.png)
+
+*Live Stellar Testnet Protocol 30 console reading contract `CCTT3VMIX...` directly via Soroban RPC — showing ML-DSA-44 verification count, single-contract `W...` muxed sub-vaults, and live on-chain Red-Team rejects.*
+
+![BellVault Audit Ledger & Protocol 30 Cryptographic Proof](./docs/02-audit-ledger-and-proof.png)
+
+*Frozen sub-vault kill-switch (`#1003`), on-chain Spend Receipts ledger, single-line `BLOCKED ON-CHAIN` revert proofs, and uploaded Testnet WASM hash (`a33d6574...1374410e`).*
+
 ## Architecture & Cryptographic Boundary
 
 ```mermaid
