@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "bellvault-mcp": "./mcp/bellvault-mcp-server.mjs"
+  },
   "description": "BellVault: Post-Quantum (ML-DSA-44) Smart Treasury with CAP-0084 Muxed Sub-Accounts and On-Chain AI Agent Spending Limits on Stellar Protocol 30.",
   "scripts": {
     "dev": "vite",
@@ -10,6 +13,7 @@
     "preview": "vite preview",
     "verify:testnet": "node scripts/verify-testnet.mjs",
     "demo:agent": "node examples/ai-agent-runner.mjs",
+    "mcp": "node mcp/bellvault-mcp-server.mjs",
     "test:sdk": "node --test tests/*.test.mjs"
   },
   "dependencies": {

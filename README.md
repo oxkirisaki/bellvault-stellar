@@ -92,19 +92,30 @@ cargo test
 ```
 Covers every `BellVaultError` invariant (`#1`–`#16`): `ML-DSA-44` verification, `CAP-0084` `MuxedAddress` deposit routing & invalid target rejection, `PerTxCapExceeded`, `DailyBudgetExceeded` + exact `86,400s` rolling window boundary, `MerchantNotApproved` & duplicate merchant rejection, `InsufficientSubBalance` & cross-vault isolation, `InvalidAmount` across all entrypoints, `InvalidPolicy` bounds, init guards, 1-bit corrupted `ML-DSA-44` signature host trap, nonce replay trap, cross-network replay trap, old key rejection after live rotation, policy tightening, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, `reclaim_funds`, and `get_recent_spends` pagination (`<= 50`, descending).
 
-### 3. Run the `BellVaultAgent` SDK Unit Tests (15/15 Passing)
+### 3. Run the `BellVaultAgent` SDK & MCP Server Unit Tests (20/20 Passing)
 ```bash
 npm run test:sdk
 ```
-Verifies `CAP-0084` muxed StrKey encoding (including max `u64` boundary), exact decimal `xlmToStroops` parsing (zero float drift), 24-hour rolling window reset (`DAY_SECONDS = 86,400`), tightened-policy clamping (`remainingDailyXlm >= 0`), constructor validation, pre-spend policy guardrail checks, Soroban simulation revert error propagation, and native `ScVal` response decoding.
+Verifies `CAP-0084` muxed StrKey encoding (including max `u64` boundary), exact decimal `xlmToStroops` parsing (zero float drift), 24-hour rolling window reset (`DAY_SECONDS = 86,400`), tightened-policy clamping (`remainingDailyXlm >= 0`), constructor validation, pre-spend policy guardrail checks, Soroban simulation revert error propagation, native `ScVal` response decoding, and the full **stdio JSON-RPC 2.0 MCP server** (including a real spawned child-process integration test).
 
-### 4. Run the Autonomous AI Agent SDK Demo Live on Stellar Testnet
+### 4. Connect BellVault to Any AI Agent via MCP (Claude Desktop / Cursor / Antigravity)
+BellVault ships a zero-extra-dependency **Model Context Protocol (MCP) stdio server** (`mcp/bellvault-mcp-server.mjs`) so autonomous agents can inspect budgets and settle approved invoices using **only** a delegated Ed25519 key (never touching owner or `ML-DSA-44` governance keys):
+```bash
+npm run mcp
+```
+Copy [`mcp/mcp-config.example.json`](./mcp/mcp-config.example.json) into your MCP host configuration. Exposed tools:
+- `bellvault_get_muxed_address` — derive deterministic CAP-0084 `W...` deposit route (read-only, no secret needed)
+- `bellvault_get_status` — live balance, per-tx cap, 24h rolling window reset state, remaining budget, freeze state & allowlist
+- `bellvault_check_policy` — dry-run pre-flight check against every on-chain guardrail
+- `bellvault_pay_merchant` — execute a real on-chain `agent_spend` (propagates Soroban `HostError` codes on violation)
+
+### 5. Run the Autonomous AI Agent SDK Demo Live on Stellar Testnet
 ```bash
 npm run demo:agent
 ```
 Demonstrates `BellVaultAgent` (`sdk/bellvault-agent.mjs`): deploys a fresh Protocol 30 vault, funds Agent `#2048` via CAP-0084 `W...` muxed deposit, settles a legitimate API payment, and proves both a simulated **prompt-injection exfiltration (`Error #11`)** and **runaway loop over-cap spend (`Error #9`)** revert on-chain.
 
-### 5. Build & Deploy Your Own Instance on Testnet
+### 6. Build & Deploy Your Own Instance on Testnet
 ```bash
 cd contracts/bellvault
 stellar contract build
@@ -128,10 +139,14 @@ contracts/bellvault/
     errors.rs     # Typed BellVaultError enum (#1–#16)
     events.rs     # Protocol 30 #[contractevent] definitions (0 deprecation warnings)
     test.rs       # 17 happy-path & adversarial FIPS 204 unit tests
+mcp/
+  bellvault-mcp-server.mjs     # Zero-dep stdio JSON-RPC 2.0 MCP server (4 tools)
+  mcp-config.example.json      # Drop-in config for Claude Desktop / Cursor / Antigravity
 sdk/
   bellvault-agent.mjs  # Drop-in zero-trust AI agent SDK (delegated Ed25519 only)
 tests/
   bellvault-agent.test.mjs  # 15 SDK unit tests (node --test)
+  bellvault-mcp.test.mjs    # 5 MCP protocol & spawned stdio integration tests
 scripts/
   verify-testnet.mjs   # Full live Testnet deployment verifier & 4-attack red-team suite
 src/

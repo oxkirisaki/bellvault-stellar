@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "bellvault": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/bellvault-stellar/mcp/bellvault-mcp-server.mjs"],
+      "env": {
+        "BELLVAULT_CONTRACT_ID": "CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H",
+        "BELLVAULT_SUB_ID": "1001",
+        "BELLVAULT_AGENT_SECRET": "REPLACE_WITH_DELEGATED_AGENT_ED25519_SECRET_ONLY",
+        "BELLVAULT_RPC_URL": "https://soroban-testnet.stellar.org"
+      }
+    }
+  }
+}
