@@ -92,11 +92,11 @@ cargo test
 ```
 Covers every `BellVaultError` invariant (`#1`–`#16`): `ML-DSA-44` verification, `CAP-0084` `MuxedAddress` deposit routing & invalid target rejection, `PerTxCapExceeded`, `DailyBudgetExceeded` + exact `86,400s` rolling window boundary, `MerchantNotApproved` & duplicate merchant rejection, `InsufficientSubBalance` & cross-vault isolation, `InvalidAmount` across all entrypoints, `InvalidPolicy` bounds, init guards, 1-bit corrupted `ML-DSA-44` signature host trap, nonce replay trap, cross-network replay trap, old key rejection after live rotation, policy tightening, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, `reclaim_funds`, and `get_recent_spends` pagination (`<= 50`, descending).
 
-### 3. Run the `BellVaultAgent` SDK Unit Tests (10/10 Passing)
+### 3. Run the `BellVaultAgent` SDK Unit Tests (15/15 Passing)
 ```bash
 npm run test:sdk
 ```
-Verifies `CAP-0084` muxed StrKey encoding (including max `u64` boundary), constructor validation, pre-spend policy guardrail checks, Soroban simulation revert error propagation, and native `ScVal` response decoding.
+Verifies `CAP-0084` muxed StrKey encoding (including max `u64` boundary), exact decimal `xlmToStroops` parsing (zero float drift), 24-hour rolling window reset (`DAY_SECONDS = 86,400`), tightened-policy clamping (`remainingDailyXlm >= 0`), constructor validation, pre-spend policy guardrail checks, Soroban simulation revert error propagation, and native `ScVal` response decoding.
 
 ### 4. Run the Autonomous AI Agent SDK Demo Live on Stellar Testnet
 ```bash
@@ -131,7 +131,7 @@ contracts/bellvault/
 sdk/
   bellvault-agent.mjs  # Drop-in zero-trust AI agent SDK (delegated Ed25519 only)
 tests/
-  bellvault-agent.test.mjs  # 10 SDK unit tests (node --test)
+  bellvault-agent.test.mjs  # 15 SDK unit tests (node --test)
 scripts/
   verify-testnet.mjs   # Full live Testnet deployment verifier & 4-attack red-team suite
 src/

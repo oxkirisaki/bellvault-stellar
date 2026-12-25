@@ -12,6 +12,34 @@ import {
 
 export const DEFAULT_RPC_URL = 'https://soroban-testnet.stellar.org';
 export const STROOPS_PER_XLM = 10_000_000n;
+export const DAY_SECONDS = 86_400n;
+
+/**
+ * Exact decimal-to-stroops converter (1 XLM = 10^7 stroops) without floating-point
+ * rounding drift (e.g. `1.14 * 1e7 !== 11399999.999999998`).
+ */
+export function xlmToStroops(amountXlm) {
+  if (typeof amountXlm === 'bigint') {
+    if (amountXlm <= 0n) throw new Error('amountXlm must be positive');
+    return amountXlm * STROOPS_PER_XLM;
+  }
+  const raw = typeof amountXlm === 'number' ? String(amountXlm) : String(amountXlm ?? '').trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(raw)) {
+    throw new Error(`Invalid XLM amount: ${amountXlm}`);
+  }
+  if (raw.startsWith('-')) {
+    throw new Error('amountXlm must be positive');
+  }
+  const [whole, frac = ''] = raw.split('.');
+  if (frac.length > 7) {
+    throw new Error(`XLM amount exceeds 7 decimal places (stroops precision): ${raw}`);
+  }
+  const stroops = BigInt(whole) * STROOPS_PER_XLM + BigInt(frac.padEnd(7, '0'));
+  if (stroops <= 0n) {
+    throw new Error('amountXlm must be positive');
+  }
+  return stroops;
+}
 
 export function encodeMuxedContractAddress(contractId, subId) {
   const rawCid = StrKey.decodeContract(contractId);
@@ -55,7 +83,7 @@ export class BellVaultAgent {
   }
 
   /** Reads live on-chain sub-vault balance, spending caps, freeze status, and approved merchants. */
-  async getSubVaultStatus() {
+  async getSubVaultStatus({ nowUnixSec = Math.floor(Date.now() / 1000) } = {}) {
     const account = await this.server.getAccount(this.agentKp.publicKey());
     const tx = new TransactionBuilder(account, {
       fee: '100',
@@ -72,38 +100,66 @@ export class BellVaultAgent {
       throw new Error(`get_sub_vault failed: ${sim.error}`);
     }
     const raw = scValToNative(sim.result.retval);
+    const balanceStroops = BigInt(raw.balance);
+    const perTxCapStroops = BigInt(raw.per_tx_cap);
+    const dailyCapStroops = BigInt(raw.daily_cap);
+    const rawWindowSpentStroops = BigInt(raw.window_spent);
+    const windowStartSec = BigInt(raw.window_start ?? 0);
+    const windowResetDue =
+      windowStartSec > 0n && BigInt(Math.floor(Number(nowUnixSec))) >= windowStartSec + DAY_SECONDS;
+    const effectiveWindowSpentStroops = windowResetDue ? 0n : rawWindowSpentStroops;
+    const remainingDailyStroops =
+      dailyCapStroops > effectiveWindowSpentStroops ? dailyCapStroops - effectiveWindowSpentStroops : 0n;
+
     return {
       subId: BigInt(raw.sub_id),
       muxedAddress: this.getMuxedDepositAddress(),
       label: String(raw.label),
       agent: String(raw.agent),
-      balanceStroops: BigInt(raw.balance),
-      balanceXlm: Number(BigInt(raw.balance)) / 1e7,
-      perTxCapStroops: BigInt(raw.per_tx_cap),
-      perTxCapXlm: Number(BigInt(raw.per_tx_cap)) / 1e7,
-      dailyCapStroops: BigInt(raw.daily_cap),
-      dailyCapXlm: Number(BigInt(raw.daily_cap)) / 1e7,
-      windowSpentStroops: BigInt(raw.window_spent),
-      windowSpentXlm: Number(BigInt(raw.window_spent)) / 1e7,
-      remainingDailyXlm: Number(BigInt(raw.daily_cap) - BigInt(raw.window_spent)) / 1e7,
+      balanceStroops,
+      balanceXlm: Number(balanceStroops) / 1e7,
+      perTxCapStroops,
+      perTxCapXlm: Number(perTxCapStroops) / 1e7,
+      dailyCapStroops,
+      dailyCapXlm: Number(dailyCapStroops) / 1e7,
+      windowStartSec,
+      windowResetDue,
+      windowSpentStroops: effectiveWindowSpentStroops,
+      windowSpentXlm: Number(effectiveWindowSpentStroops) / 1e7,
+      remainingDailyStroops,
+      remainingDailyXlm: Number(remainingDailyStroops) / 1e7,
       frozen: Boolean(raw.frozen),
       merchants: raw.merchants.map(String),
     };
   }
 
   /** Pre-flight policy check an AI agent can call before submitting an on-chain spend. */
-  async checkPolicyBeforeSpend({ merchant, amountXlm }) {
-    const status = await this.getSubVaultStatus();
+  async checkPolicyBeforeSpend({ merchant, amountXlm, nowUnixSec }) {
+    const status = await this.getSubVaultStatus({ nowUnixSec });
     const reasons = [];
+    let amountStroops;
+    try {
+      amountStroops = xlmToStroops(amountXlm);
+    } catch (err) {
+      return { allowed: false, reasons: [err.message], status };
+    }
+
+    const perTxStroops = status.perTxCapStroops ?? xlmToStroops(status.perTxCapXlm);
+    const remainingStroops =
+      status.remainingDailyStroops ??
+      (status.remainingDailyXlm > 0 ? xlmToStroops(status.remainingDailyXlm) : 0n);
+    const balanceStroops =
+      status.balanceStroops ?? (status.balanceXlm > 0 ? xlmToStroops(status.balanceXlm) : 0n);
+
     if (status.frozen) reasons.push('Sub-vault is FROZEN by owner ML-DSA-44 kill-switch');
     if (!status.merchants.includes(merchant)) reasons.push(`Merchant ${merchant} is not on allowlist`);
-    if (amountXlm > status.perTxCapXlm) {
+    if (amountStroops > perTxStroops) {
       reasons.push(`Amount ${amountXlm} XLM exceeds per-tx cap (${status.perTxCapXlm} XLM)`);
     }
-    if (amountXlm > status.remainingDailyXlm) {
+    if (amountStroops > remainingStroops) {
       reasons.push(`Amount ${amountXlm} XLM exceeds remaining 24h budget (${status.remainingDailyXlm} XLM)`);
     }
-    if (amountXlm > status.balanceXlm) {
+    if (amountStroops > balanceStroops) {
       reasons.push(`Insufficient isolated balance (${status.balanceXlm} XLM)`);
     }
     return { allowed: reasons.length === 0, reasons, status };
@@ -114,8 +170,7 @@ export class BellVaultAgent {
    * Reverts cleanly on-chain if any Protocol 30 guardrail is violated.
    */
   async payMerchant({ merchant, amountXlm, memo = 'AI Agent API payment' }) {
-    const stroops = BigInt(Math.round(Number(amountXlm) * 1e7));
-    if (stroops <= 0n) throw new Error('amountXlm must be positive');
+    const stroops = xlmToStroops(amountXlm);
 
     const t0 = Date.now();
     const account = await this.server.getAccount(this.agentKp.publicKey());

@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair, StrKey, nativeToScVal } from '@stellar/stellar-sdk';
-import { BellVaultAgent, encodeMuxedContractAddress } from '../sdk/bellvault-agent.mjs';
+import { BellVaultAgent, DAY_SECONDS, encodeMuxedContractAddress, xlmToStroops } from '../sdk/bellvault-agent.mjs';
 
 const TEST_CONTRACT_ID = 'CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H';
 const TEST_MERCHANT = Keypair.random().publicKey();
@@ -91,7 +91,9 @@ describe('BellVaultAgent.checkPolicyBeforeSpend', () => {
     agent.getSubVaultStatus = async () => ({
       ...baseStatus,
       frozen: true,
+      balanceStroops: 20_000_000n,
       balanceXlm: 2,
+      remainingDailyStroops: 10_000_000n,
       remainingDailyXlm: 1,
     });
     const res = await agent.checkPolicyBeforeSpend({ merchant: TEST_ROGUE, amountXlm: 8 });
@@ -148,6 +150,7 @@ describe('BellVaultAgent.payMerchant error handling', () => {
             balance: 125_000_000n,
             per_tx_cap: 50_000_000n,
             daily_cap: 200_000_000n,
+            window_start: 1_797_000_000n,
             window_spent: 35_000_000n,
             frozen: false,
             merchants: [TEST_MERCHANT],
@@ -155,11 +158,120 @@ describe('BellVaultAgent.payMerchant error handling', () => {
         },
       }),
     };
-    const status = await agent.getSubVaultStatus();
+    const status = await agent.getSubVaultStatus({ nowUnixSec: 1_797_001_000 });
     assert.equal(status.subId, 2048n);
     assert.equal(status.balanceXlm, 12.5);
+    assert.equal(status.windowResetDue, false);
     assert.equal(status.remainingDailyXlm, 16.5);
     assert.equal(status.frozen, false);
     assert.deepEqual(status.merchants, [TEST_MERCHANT]);
+  });
+});
+
+describe('xlmToStroops exact decimal parsing', () => {
+  test('converts decimal strings and numbers without floating-point drift', () => {
+    assert.equal(xlmToStroops('0.1'), 1_000_000n);
+    assert.equal(xlmToStroops('1.14'), 11_400_000n);
+    assert.equal(xlmToStroops(1.14), 11_400_000n);
+    assert.equal(xlmToStroops('0.0000001'), 1n);
+    assert.equal(xlmToStroops('25.5'), 255_000_000n);
+    assert.equal(xlmToStroops(3n), 30_000_000n);
+  });
+
+  test('rejects zero, negative, non-numeric, and over-precision values', () => {
+    assert.throws(() => xlmToStroops(0), /positive/);
+    assert.throws(() => xlmToStroops('0.0000000'), /positive/);
+    assert.throws(() => xlmToStroops(-1), /positive/);
+    assert.throws(() => xlmToStroops('1.12345678'), /7 decimal/);
+    assert.throws(() => xlmToStroops('abc'), /Invalid XLM/);
+    assert.throws(() => xlmToStroops(Number.NaN), /Invalid XLM/);
+  });
+});
+
+describe('BellVaultAgent 24h rolling window & tightened policy edge cases', () => {
+  function mockStatusServer(rawSub) {
+    return {
+      getAccount: async () => ({
+        accountId: () => TEST_AGENT_KP.publicKey(),
+        sequenceNumber: () => '1',
+        incrementSequenceNumber() {},
+      }),
+      simulateTransaction: async () => ({
+        result: { retval: nativeToScVal(rawSub) },
+      }),
+    };
+  }
+
+  test('resets effective window spent when now >= window_start + DAY_SECONDS', async () => {
+    const start = 1_797_000_000n;
+    const agent = makeAgent();
+    agent.server = mockStatusServer({
+      sub_id: 2048n,
+      label: 'Rolling Window Bot',
+      agent: TEST_AGENT_KP.publicKey(),
+      balance: 200_000_000n,
+      per_tx_cap: 50_000_000n,
+      daily_cap: 100_000_000n,
+      window_start: start,
+      window_spent: 100_000_000n,
+      frozen: false,
+      merchants: [TEST_MERCHANT],
+    });
+
+    const beforeReset = await agent.getSubVaultStatus({ nowUnixSec: Number(start + DAY_SECONDS - 1n) });
+    assert.equal(beforeReset.windowResetDue, false);
+    assert.equal(beforeReset.remainingDailyXlm, 0);
+
+    const atReset = await agent.getSubVaultStatus({ nowUnixSec: Number(start + DAY_SECONDS) });
+    assert.equal(atReset.windowResetDue, true);
+    assert.equal(atReset.windowSpentXlm, 0);
+    assert.equal(atReset.remainingDailyXlm, 10);
+  });
+
+  test('clamps remainingDailyXlm to 0 after policy tightening (window_spent > daily_cap)', async () => {
+    const start = 1_797_000_000n;
+    const agent = makeAgent();
+    agent.server = mockStatusServer({
+      sub_id: 2048n,
+      label: 'Tightened Bot',
+      agent: TEST_AGENT_KP.publicKey(),
+      balance: 200_000_000n,
+      per_tx_cap: 10_000_000n,
+      daily_cap: 25_000_000n,
+      window_start: start,
+      window_spent: 40_000_000n,
+      frozen: false,
+      merchants: [TEST_MERCHANT],
+    });
+
+    const status = await agent.getSubVaultStatus({ nowUnixSec: Number(start + 60n) });
+    assert.equal(status.remainingDailyStroops, 0n);
+    assert.equal(status.remainingDailyXlm, 0);
+
+    const check = await agent.checkPolicyBeforeSpend({
+      merchant: TEST_MERCHANT,
+      amountXlm: 0.5,
+      nowUnixSec: Number(start + 60n),
+    });
+    assert.equal(check.allowed, false);
+    assert.ok(check.reasons.some((r) => r.includes('remaining 24h budget (0 XLM)')));
+  });
+
+  test('checkPolicyBeforeSpend returns structured rejection for invalid amount', async () => {
+    const agent = makeAgent();
+    agent.getSubVaultStatus = async () => ({
+      subId: 2048n,
+      balanceStroops: 100_000_000n,
+      balanceXlm: 10,
+      perTxCapStroops: 50_000_000n,
+      perTxCapXlm: 5,
+      remainingDailyStroops: 50_000_000n,
+      remainingDailyXlm: 5,
+      frozen: false,
+      merchants: [TEST_MERCHANT],
+    });
+    const res = await agent.checkPolicyBeforeSpend({ merchant: TEST_MERCHANT, amountXlm: '1.12345678' });
+    assert.equal(res.allowed, false);
+    assert.ok(res.reasons[0].includes('7 decimal'));
   });
 });

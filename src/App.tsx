@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowDownLeft,
   Check,
   Code2,
   Copy,
@@ -9,6 +10,7 @@ import {
   KeyRound,
   Layers,
   Lock,
+  OctagonX,
   Play,
   Plus,
   RefreshCw,
@@ -20,7 +22,7 @@ import {
   Unlock,
   Zap,
 } from 'lucide-react';
-import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { Address, Keypair, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import deployment from './data/testnet-deployment.json';
 import {
   ACTION,
@@ -32,6 +34,7 @@ import {
   fetchVaultSnapshot,
   formatXlm,
   generatePqKeypair,
+  hashAddressStrkey,
   invokeContractTx,
   launchInteractiveSandbox,
   provisionAdditionalSubVault,
@@ -77,6 +80,7 @@ export default function App() {
   const [newDaily, setNewDaily] = useState('16');
   const [newDeposit, setNewDeposit] = useState('15');
   const [customSpendXlm, setCustomSpendXlm] = useState<Record<string, string>>({});
+  const [newMerchantAddr, setNewMerchantAddr] = useState<Record<string, string>>({});
 
   const activeContractId = mode === 'sandbox' && sandbox ? sandbox.contractId : SHOWCASE_CONTRACT_ID;
 
@@ -370,6 +374,199 @@ export default function App() {
       setBanner({
         kind: 'error',
         text: `PQ key rotation failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleToggleGlobalFreeze = async () => {
+    if (!sandbox || !snapshot) return;
+    const nextFrozen = !snapshot.config.globalFrozen;
+    setBusyMsg(
+      `Signing FIPS 204 ML-DSA-44 ${nextFrozen ? 'Global Emergency Halt' : 'Global Resume'}…`
+    );
+    setBanner(null);
+    try {
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
+      const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        actionCode: ACTION.GLOBAL_FREEZE,
+        subId: 0n,
+        valA: nextFrozen ? 1n : 0n,
+        valB: 0n,
+        nonce: snapshot.config.pqNonce,
+        expiresAt,
+      });
+      const receipt = await invokeContractTx(
+        sandbox.ownerKp,
+        sandbox.contractId,
+        'set_global_freeze',
+        [
+          nativeToScVal(nextFrozen, { type: 'bool' }),
+          nativeToScVal(expiresAt, { type: 'u64' }),
+          xdr.ScVal.scvBytes(Buffer.from(signature)),
+        ],
+        `ML-DSA-44 ${nextFrozen ? 'Global Circuit Breaker HALT' : 'Global Circuit Breaker RESUME'}`
+      );
+      setTxHistory((prev) => [receipt, ...prev]);
+      await refreshVault(sandbox.contractId);
+      setBanner({
+        kind: 'success',
+        text: `ML-DSA-44 verified ${nextFrozen ? 'GLOBAL HALT' : 'GLOBAL RESUME'} in ${receipt.elapsedMs}ms — all sub-vault spends ${nextFrozen ? 'paused on-chain' : 're-enabled'}.`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: `Global freeze toggle failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleAddMerchant = async (sub: SubVaultView) => {
+    if (!sandbox || !snapshot) return;
+    const key = sub.subId.toString();
+    const candidate = (newMerchantAddr[key] ?? '').trim();
+    if (!StrKey.isValidEd25519PublicKey(candidate) && !StrKey.isValidContract(candidate)) {
+      setBanner({
+        kind: 'error',
+        text: 'Enter a valid Stellar G... or C... merchant address (or click Rand to generate one).',
+      });
+      return;
+    }
+    setBusyMsg(`Signing FIPS 204 ML-DSA-44 add_merchant for Sub-Vault #${key}…`);
+    setBanner(null);
+    try {
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
+      const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        actionCode: ACTION.ADD_MERCHANT,
+        subId: sub.subId,
+        valA: 0n,
+        valB: 0n,
+        nonce: snapshot.config.pqNonce,
+        expiresAt,
+        extraDigest: hashAddressStrkey(candidate),
+      });
+      const receipt = await invokeContractTx(
+        sandbox.ownerKp,
+        sandbox.contractId,
+        'add_merchant',
+        [
+          nativeToScVal(sub.subId, { type: 'u64' }),
+          Address.fromString(candidate).toScVal(),
+          nativeToScVal(expiresAt, { type: 'u64' }),
+          xdr.ScVal.scvBytes(Buffer.from(signature)),
+        ],
+        `ML-DSA-44 Allowlist Merchant ${shortAddr(candidate, 5, 4)} -> #${key}`
+      );
+      setNewMerchantAddr((prev) => ({ ...prev, [key]: '' }));
+      setTxHistory((prev) => [receipt, ...prev]);
+      await refreshVault(sandbox.contractId);
+      setBanner({
+        kind: 'success',
+        text: `Merchant ${shortAddr(candidate, 6, 5)} allowlisted on Sub-Vault #${key} via ML-DSA-44 (${receipt.elapsedMs}ms).`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: `add_merchant failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleRemoveMerchant = async (sub: SubVaultView, merchant: string) => {
+    if (!sandbox || !snapshot) return;
+    const key = sub.subId.toString();
+    setBusyMsg(`Signing FIPS 204 ML-DSA-44 remove_merchant on Sub-Vault #${key}…`);
+    setBanner(null);
+    try {
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
+      const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        actionCode: ACTION.REMOVE_MERCHANT,
+        subId: sub.subId,
+        valA: 0n,
+        valB: 0n,
+        nonce: snapshot.config.pqNonce,
+        expiresAt,
+        extraDigest: hashAddressStrkey(merchant),
+      });
+      const receipt = await invokeContractTx(
+        sandbox.ownerKp,
+        sandbox.contractId,
+        'remove_merchant',
+        [
+          nativeToScVal(sub.subId, { type: 'u64' }),
+          Address.fromString(merchant).toScVal(),
+          nativeToScVal(expiresAt, { type: 'u64' }),
+          xdr.ScVal.scvBytes(Buffer.from(signature)),
+        ],
+        `ML-DSA-44 Revoke Merchant ${shortAddr(merchant, 5, 4)} from #${key}`
+      );
+      setTxHistory((prev) => [receipt, ...prev]);
+      await refreshVault(sandbox.contractId);
+      setBanner({
+        kind: 'success',
+        text: `Merchant ${shortAddr(merchant, 6, 5)} revoked from Sub-Vault #${key} via ML-DSA-44 (${receipt.elapsedMs}ms).`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: `remove_merchant failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleReclaimFunds = async (sub: SubVaultView) => {
+    if (!sandbox || !snapshot) return;
+    const key = sub.subId.toString();
+    const amountXlm = Number(customSpendXlm[key] ?? '2.5');
+    if (!(amountXlm > 0)) {
+      setBanner({ kind: 'error', text: 'Enter a positive XLM reclaim amount.' });
+      return;
+    }
+    const stroops = BigInt(Math.round(amountXlm * 1e7));
+    setBusyMsg(`Signing FIPS 204 ML-DSA-44 reclaim_funds (${amountXlm.toFixed(2)} XLM) from #${key}…`);
+    setBanner(null);
+    try {
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
+      const ownerPub = sandbox.ownerKp.publicKey();
+      const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        actionCode: ACTION.RECLAIM_FUNDS,
+        subId: sub.subId,
+        valA: stroops,
+        valB: 0n,
+        nonce: snapshot.config.pqNonce,
+        expiresAt,
+        extraDigest: hashAddressStrkey(ownerPub),
+      });
+      const receipt = await invokeContractTx(
+        sandbox.ownerKp,
+        sandbox.contractId,
+        'reclaim_funds',
+        [
+          nativeToScVal(sub.subId, { type: 'u64' }),
+          Address.fromString(ownerPub).toScVal(),
+          nativeToScVal(stroops, { type: 'i128' }),
+          nativeToScVal(expiresAt, { type: 'u64' }),
+          xdr.ScVal.scvBytes(Buffer.from(signature)),
+        ],
+        `ML-DSA-44 Reclaim ${amountXlm.toFixed(2)} XLM from #${key} -> Owner`
+      );
+      setTxHistory((prev) => [receipt, ...prev]);
+      await refreshVault(sandbox.contractId);
+      setBanner({
+        kind: 'success',
+        text: `Reclaimed ${amountXlm.toFixed(2)} XLM from Sub-Vault #${key} back to owner via ML-DSA-44 (${receipt.elapsedMs}ms).`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: `reclaim_funds failed: ${err instanceof Error ? err.message : String(err)}`,
       });
     } finally {
       setBusyMsg(null);
@@ -676,15 +873,25 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
                 Isolated AI Agent Sub-Vaults (Single-Contract CAP-0084 Routing)
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {mode === 'sandbox' && sandbox && (
-                  <button
-                    className="btn sm"
-                    onClick={handleRotatePqKey}
-                    disabled={Boolean(busyMsg)}
-                  >
-                    <KeyRound size={12} />
-                    Rotate Treasury PQ Key
-                  </button>
+                {mode === 'sandbox' && sandbox && snapshot && (
+                  <>
+                    <button
+                      className={`btn sm ${snapshot.config.globalFrozen ? 'emerald' : 'crimson'}`}
+                      onClick={handleToggleGlobalFreeze}
+                      disabled={Boolean(busyMsg)}
+                    >
+                      <OctagonX size={12} />
+                      {snapshot.config.globalFrozen ? 'PQ Resume Vault' : 'PQ Global Halt'}
+                    </button>
+                    <button
+                      className="btn sm"
+                      onClick={handleRotatePqKey}
+                      disabled={Boolean(busyMsg)}
+                    >
+                      <KeyRound size={12} />
+                      Rotate Treasury PQ Key
+                    </button>
+                  </>
                 )}
                 <span className="badge">
                   {snapshot ? `${snapshot.subVaults.length} ACTIVE ROUTES` : 'LOADING'}
@@ -853,6 +1060,17 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
                             {sub.merchants.map((m) => (
                               <span key={m} className="badge">
                                 {merchantLabel(m)} ({shortAddr(m, 4, 4)})
+                                {mode === 'sandbox' && sandbox && (
+                                  <button
+                                    type="button"
+                                    className="merchant-pill-remove"
+                                    title="ML-DSA-44 Revoke Merchant"
+                                    disabled={Boolean(busyMsg)}
+                                    onClick={() => handleRemoveMerchant(sub, m)}
+                                  >
+                                    ×
+                                  </button>
+                                )}
                               </span>
                             ))}
                           </div>
@@ -888,52 +1106,95 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
                         )}
 
                         {mode === 'sandbox' && sandbox && (
-                          <div className="subvault-actions">
-                            <input
-                              className="input"
-                              style={{ width: 82 }}
-                              type="number"
-                              step="0.5"
-                              min="0.1"
-                              value={customSpendXlm[key] ?? '2.5'}
-                              onChange={(e) =>
-                                setCustomSpendXlm((prev) => ({ ...prev, [key]: e.target.value }))
-                              }
-                              title="Custom XLM spend amount"
-                            />
-                            <button
-                              className="btn emerald sm"
-                              onClick={() => handleSandboxSpend(sub)}
-                              disabled={Boolean(busyMsg)}
-                            >
-                              <Send size={12} />
-                              Spend XLM
-                            </button>
-                            <button
-                              className="btn sm"
-                              onClick={() => handleSandboxMuxedDeposit(sub)}
-                              disabled={Boolean(busyMsg)}
-                            >
-                              <Layers size={12} />
-                              +10 W… Muxed
-                            </button>
-                            <button
-                              className="btn sm"
-                              onClick={() => handleRaisePolicy(sub)}
-                              disabled={Boolean(busyMsg)}
-                            >
-                              <SlidersHorizontal size={12} />
-                              PQ Raise Cap
-                            </button>
-                            <button
-                              className={`btn sm ${sub.frozen ? 'emerald' : 'crimson'}`}
-                              onClick={() => handleToggleFreeze(sub, !sub.frozen)}
-                              disabled={Boolean(busyMsg)}
-                            >
-                              {sub.frozen ? <Unlock size={12} /> : <Lock size={12} />}
-                              {sub.frozen ? 'PQ Unfreeze' : 'PQ Kill-Switch'}
-                            </button>
-                          </div>
+                          <>
+                            <div className="merchant-add-row">
+                              <input
+                                className="input"
+                                value={newMerchantAddr[key] ?? ''}
+                                onChange={(e) =>
+                                  setNewMerchantAddr((prev) => ({ ...prev, [key]: e.target.value }))
+                                }
+                                placeholder="Add merchant G… / C… address"
+                              />
+                              <button
+                                type="button"
+                                className="btn sm"
+                                disabled={Boolean(busyMsg)}
+                                onClick={() =>
+                                  setNewMerchantAddr((prev) => ({
+                                    ...prev,
+                                    [key]: Keypair.random().publicKey(),
+                                  }))
+                                }
+                                title="Generate a fresh test merchant G… address"
+                              >
+                                Rand
+                              </button>
+                              <button
+                                type="button"
+                                className="btn sm"
+                                disabled={Boolean(busyMsg)}
+                                onClick={() => handleAddMerchant(sub)}
+                              >
+                                <Plus size={12} />
+                                PQ Add Merchant
+                              </button>
+                            </div>
+                            <div className="subvault-actions">
+                              <input
+                                className="input"
+                                style={{ width: 82 }}
+                                type="number"
+                                step="0.5"
+                                min="0.1"
+                                value={customSpendXlm[key] ?? '2.5'}
+                                onChange={(e) =>
+                                  setCustomSpendXlm((prev) => ({ ...prev, [key]: e.target.value }))
+                                }
+                                title="Custom XLM spend / reclaim amount"
+                              />
+                              <button
+                                className="btn emerald sm"
+                                onClick={() => handleSandboxSpend(sub)}
+                                disabled={Boolean(busyMsg)}
+                              >
+                                <Send size={12} />
+                                Spend XLM
+                              </button>
+                              <button
+                                className="btn sm"
+                                onClick={() => handleReclaimFunds(sub)}
+                                disabled={Boolean(busyMsg)}
+                              >
+                                <ArrowDownLeft size={12} />
+                                PQ Reclaim
+                              </button>
+                              <button
+                                className="btn sm"
+                                onClick={() => handleSandboxMuxedDeposit(sub)}
+                                disabled={Boolean(busyMsg)}
+                              >
+                                <Layers size={12} />
+                                +10 W… Muxed
+                              </button>
+                              <button
+                                className="btn sm"
+                                onClick={() => handleRaisePolicy(sub)}
+                                disabled={Boolean(busyMsg)}
+                              >
+                                <SlidersHorizontal size={12} />
+                                PQ Raise Cap
+                              </button>
+                              <button
+                                className={`btn sm ${sub.frozen ? 'emerald' : 'crimson'}`}
+                                onClick={() => handleToggleFreeze(sub, !sub.frozen)}
+                                disabled={Boolean(busyMsg)}
+                              >
+                                {sub.frozen ? <Unlock size={12} /> : <Lock size={12} />}
+                                {sub.frozen ? 'PQ Unfreeze' : 'PQ Kill-Switch'}
+                              </button>
+                            </div>
+                          </>
                         )}
                       </div>
                     );
