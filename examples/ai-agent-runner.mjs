@@ -30,10 +30,10 @@ import { BellVaultAgent, encodeMuxedContractAddress } from '../sdk/bellvault-age
 
 const RPC_URL = 'https://soroban-testnet.stellar.org';
 const FRIENDBOT_URL = 'https://friendbot.stellar.org';
-const WASM_HASH = 'a33d6574ec3a7fc4e686e4b1cc20459a5d71f2c779d0a4432eb065fe1374410e';
+const WASM_HASH = '1137cac84fd61fd9ff46e302d8b31f3394e97a508ae8c9db6714fd727e1b8818';
 const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
 const NETWORK_ID = hash(Buffer.from(Networks.TESTNET));
-const PQ_CONTEXT = new TextEncoder().encode('bellvault.p30.v1');
+const PQ_CONTEXT = new TextEncoder().encode('bellvault.p30.v2');
 const server = new SorobanRpc.Server(RPC_URL);
 
 async function fund(kp, name) {
@@ -51,9 +51,9 @@ function writeI128BE(buf, offset, value) {
   }
 }
 
-function signPqCreate(sk, { subId, perTxCap, dailyCap, nonce, expiresAt, agentPub }) {
-  const out = new Uint8Array(125);
-  out.set([0x42, 0x56, 0x31, 0x00], 0);
+function signPqCreate(sk, { contractId, subId, perTxCap, dailyCap, nonce, expiresAt, agentPub }) {
+  const out = new Uint8Array(157);
+  out.set([0x42, 0x56, 0x32, 0x00], 0); // "BV2\0"
   out[4] = 1; // ACTION_CREATE_SUB
   const dv = new DataView(out.buffer);
   dv.setBigUint64(5, subId, false);
@@ -62,7 +62,8 @@ function signPqCreate(sk, { subId, perTxCap, dailyCap, nonce, expiresAt, agentPu
   dv.setBigUint64(45, nonce, false);
   dv.setBigUint64(53, expiresAt, false);
   out.set(NETWORK_ID, 61);
-  out.set(new Uint8Array(hash(Buffer.from(agentPub))), 93);
+  out.set(new Uint8Array(hash(Buffer.from(contractId))), 93);
+  out.set(new Uint8Array(hash(Buffer.from(agentPub))), 125);
   return ml_dsa44.sign(out, sk, { context: PQ_CONTEXT });
 }
 
@@ -133,6 +134,7 @@ async function main() {
   const dailyCap = 150_000_000n; // 15 XLM
   const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
   const pqSig = signPqCreate(pqKp.secretKey, {
+    contractId,
     subId,
     perTxCap,
     dailyCap,

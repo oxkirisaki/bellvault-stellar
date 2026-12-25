@@ -1,118 +1,118 @@
 {
   "network": "Stellar Testnet (Protocol 30 \"Bell\")",
   "rpcUrl": "https://soroban-testnet.stellar.org",
-  "contractId": "CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H",
-  "wasmHash": "a33d6574ec3a7fc4e686e4b1cc20459a5d71f2c779d0a4432eb065fe1374410e",
+  "contractId": "CAUYGYR4WGQHILWOYUDMJO5UBILTIYHOWNZGI56YF2MVNL3G7NHZMLEL",
+  "wasmHash": "1137cac84fd61fd9ff46e302d8b31f3394e97a508ae8c9db6714fd727e1b8818",
   "xlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "pqAlgorithm": "FIPS 204 ML-DSA-44 (CAP-0087)",
-  "pqPubkeyFingerprint": "32b34f000e631a3e32de7d1491e55a7c96e1d9f462831fb9b5cad4cc8cd9272d",
-  "verifiedAt": "2026-12-16T15:34:41.958Z",
-  "latestLedger": 6282315,
+  "pqPubkeyFingerprint": "4e91f742e13cbc9bf9c5cd9ee31b58df0a2ed87034cf7591fc7c929bf3bc1499",
+  "verifiedAt": "2026-12-25T01:42:41.694Z",
+  "latestLedger": 6427850,
   "publicActors": {
-    "owner": "GDHAHM623C3IQWYWOQBWDEQP7EXNJDCTDWPCCSVVTGSO3T4MJSUCU3PZ",
+    "owner": "GB76W6LFNFFZUU3CV4JTERHYSAC7JKA6N23WPHFIBKWOC4JYKE6X4FXJ",
     "merchant1": {
       "name": "OpenCompute RPC",
-      "address": "GBVCCNXZI3RP5SF53ILFPVMZNJCIBJU6E4FXEY53MRFIGZ22G7MZNYIG"
+      "address": "GAIJ6PS3YD2BZYZCZ5FTTIJEBRFANQXXLQ3AB32OYKX5DUU3VJ2BZYWD"
     },
     "merchant2": {
       "name": "Cloud GPU API",
-      "address": "GAD3XKJFMOZKG4AWKX7BVOZPZ7TDXTQNBWQHW5KDE5RTK6JMPYM2OFAK"
+      "address": "GC4UZGVP3MFWJC6CP6KZAXEBHI5F5CJIIMOBSRYEJCEG2BRFB27QCOXY"
     },
-    "rogueAttacker": "GA4MVS2YBI4ARIWESEL2TADWWG33ADETPUURGKSYZENC7BODJO6QZRUZ"
+    "rogueAttacker": "GCH6TUU3LNBUU4Y75SMJ2QFJXNYCQ372XFEVJAQQS4LFNS6NH6OBPBBJ"
   },
   "muxedSubVaults": {
-    "1001": "WCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMGAAAAAAAAAAD5EYPA",
-    "1002": "WCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMGAAAAAAAAAAD5JJ4A",
-    "1003": "WCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMGAAAAAAAAAAD5NZNA"
+    "1001": "WAUYGYR4WGQHILWOYUDMJO5UBILTIYHOWNZGI56YF2MVNL3G7NHZMAAAAAAAAAAD5FELW",
+    "1002": "WAUYGYR4WGQHILWOYUDMJO5UBILTIYHOWNZGI56YF2MVNL3G7NHZMAAAAAAAAAAD5IVYW",
+    "1003": "WAUYGYR4WGQHILWOYUDMJO5UBILTIYHOWNZGI56YF2MVNL3G7NHZMAAAAAAAAAAD5MFJW"
   },
   "verifiedTransactions": [
     {
       "label": "Initialize BellVault with FIPS 204 ML-DSA-44 Public Key",
       "method": "initialize",
-      "txHash": "ebc4525f16eec6d4215ec66c17e6247a0ab53b10c64a0a0f0be7ab02602d6af7",
-      "ledger": 6282315,
-      "elapsedMs": 4536,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ebc4525f16eec6d4215ec66c17e6247a0ab53b10c64a0a0f0be7ab02602d6af7"
+      "txHash": "3664339cb4e00351608bb4168829fa42d86f3840095c2621eb23eeb6597b12ac",
+      "ledger": 6427850,
+      "elapsedMs": 7179,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/3664339cb4e00351608bb4168829fa42d86f3840095c2621eb23eeb6597b12ac"
     },
     {
       "label": "ML-DSA-44 Create Sub-Vault #1001 (Research Inference Agent)",
       "method": "create_sub_vault",
-      "txHash": "759a0eaa2afedcbd36c0bb3d26b4afc092121da78742ce7d47fb5dff29b2ab43",
-      "ledger": 6282316,
-      "elapsedMs": 3207,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/759a0eaa2afedcbd36c0bb3d26b4afc092121da78742ce7d47fb5dff29b2ab43"
+      "txHash": "f5a0a0261aabfca6a98e776f0ec8de602186104b919ebc53bf2b362902a1e22d",
+      "ledger": 6427851,
+      "elapsedMs": 4102,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/f5a0a0261aabfca6a98e776f0ec8de602186104b919ebc53bf2b362902a1e22d"
     },
     {
-      "label": "CAP-0084 Muxed Deposit 15 XLM -> WCTT3VMIXJGI... (#1001)",
+      "label": "CAP-0084 Muxed Deposit 15 XLM -> WAUYGYR4WGQH... (#1001)",
       "method": "deposit_muxed",
-      "txHash": "34ab062aa6ebc4b4ab6bd2e211e4acecb92e6687b4918c7249390beb51740b0e",
-      "ledger": 6282317,
-      "elapsedMs": 5541,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/34ab062aa6ebc4b4ab6bd2e211e4acecb92e6687b4918c7249390beb51740b0e"
+      "txHash": "93bdfc6a3aae9d8e652b6b64b265510145ce608282696f8f403af9a3fb54b54d",
+      "ledger": 6427852,
+      "elapsedMs": 5635,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/93bdfc6a3aae9d8e652b6b64b265510145ce608282696f8f403af9a3fb54b54d"
     },
     {
       "label": "ML-DSA-44 Create Sub-Vault #1002 (DevOps SRE Runbook Bot)",
       "method": "create_sub_vault",
-      "txHash": "e9f00c3dd29aab55c698ac4f54b48db37440b08155cffbbf0f18b181bffd9952",
-      "ledger": 6282318,
-      "elapsedMs": 4685,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/e9f00c3dd29aab55c698ac4f54b48db37440b08155cffbbf0f18b181bffd9952"
+      "txHash": "0c7f33d5ad5848e80ea4b0fbec78eeb2d1ba86f0aab99552465e3a789864c12e",
+      "ledger": 6427853,
+      "elapsedMs": 4376,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/0c7f33d5ad5848e80ea4b0fbec78eeb2d1ba86f0aab99552465e3a789864c12e"
     },
     {
-      "label": "CAP-0084 Muxed Deposit 9 XLM -> WCTT3VMIXJGI... (#1002)",
+      "label": "CAP-0084 Muxed Deposit 9 XLM -> WAUYGYR4WGQH... (#1002)",
       "method": "deposit_muxed",
-      "txHash": "5bbf6925e0cddb474c3f69163bba03b50aa0d00aa87cf58ab9d89ae16ea2c674",
-      "ledger": 6282319,
-      "elapsedMs": 4779,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5bbf6925e0cddb474c3f69163bba03b50aa0d00aa87cf58ab9d89ae16ea2c674"
+      "txHash": "9e77d18ceedd00e59046382bb822fbc7139209679575e45d8b89700c802c07f0",
+      "ledger": 6427854,
+      "elapsedMs": 5638,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9e77d18ceedd00e59046382bb822fbc7139209679575e45d8b89700c802c07f0"
     },
     {
       "label": "ML-DSA-44 Create Sub-Vault #1003 (Quant Risk Sentinel)",
       "method": "create_sub_vault",
-      "txHash": "3c023a491f73d9f571bf0a3028dc0c5e4356af0815f23cddec44e5f3720d617e",
-      "ledger": 6282320,
-      "elapsedMs": 4972,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/3c023a491f73d9f571bf0a3028dc0c5e4356af0815f23cddec44e5f3720d617e"
+      "txHash": "f52e6780dc97c2e86467357e9fc81a56ce1c291dafe68f27525ab4c294188814",
+      "ledger": 6427855,
+      "elapsedMs": 4150,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/f52e6780dc97c2e86467357e9fc81a56ce1c291dafe68f27525ab4c294188814"
     },
     {
-      "label": "CAP-0084 Muxed Deposit 11 XLM -> WCTT3VMIXJGI... (#1003)",
+      "label": "CAP-0084 Muxed Deposit 11 XLM -> WAUYGYR4WGQH... (#1003)",
       "method": "deposit_muxed",
-      "txHash": "b3ab1f4c24413dd4b52d34a8b2113f5541c64ce206118cdc9db3f164cd45b089",
-      "ledger": 6282321,
-      "elapsedMs": 5725,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/b3ab1f4c24413dd4b52d34a8b2113f5541c64ce206118cdc9db3f164cd45b089"
+      "txHash": "c72e9a964d18a2f13fd93420a71a0de75b1b5c982a859c22e0a93acd943b9bd1",
+      "ledger": 6427856,
+      "elapsedMs": 5577,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/c72e9a964d18a2f13fd93420a71a0de75b1b5c982a859c22e0a93acd943b9bd1"
     },
     {
       "label": "Agent #1001 Spend 3.5 XLM to Approved Merchant",
       "method": "agent_spend",
-      "txHash": "ab4b79d52f132f7f5f72ed394cb771930a2a83b85085f96db48f1bcde212bee3",
-      "ledger": 6282322,
-      "elapsedMs": 4068,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ab4b79d52f132f7f5f72ed394cb771930a2a83b85085f96db48f1bcde212bee3"
+      "txHash": "8314e38f005d1f72f933e1f7689fdde289a90fe4eec545685effc8d837fb5906",
+      "ledger": 6427857,
+      "elapsedMs": 4101,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/8314e38f005d1f72f933e1f7689fdde289a90fe4eec545685effc8d837fb5906"
     },
     {
       "label": "Agent #1002 Spend 2.25 XLM to Approved Merchant",
       "method": "agent_spend",
-      "txHash": "34adf2046afb4e44943b45a653fbd60ec7516cc3d7cb9cef7db6b230a4a35ef9",
-      "ledger": 6282323,
-      "elapsedMs": 5543,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/34adf2046afb4e44943b45a653fbd60ec7516cc3d7cb9cef7db6b230a4a35ef9"
+      "txHash": "ffd28bc5604873f6ce63dfee139597b73ea5379143506d4d6d231931457a2d8c",
+      "ledger": 6427858,
+      "elapsedMs": 6090,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ffd28bc5604873f6ce63dfee139597b73ea5379143506d4d6d231931457a2d8c"
     },
     {
       "label": "Agent #1003 Spend 1.8 XLM to Approved Merchant",
       "method": "agent_spend",
-      "txHash": "726e8404f7725b795b7f7e6662d84a3212aea27a09b0f595a15e1709da95fbc2",
-      "ledger": 6282324,
-      "elapsedMs": 4058,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/726e8404f7725b795b7f7e6662d84a3212aea27a09b0f595a15e1709da95fbc2"
+      "txHash": "415bc46699b16ca40527f8ed0c148b5fda30da1b07ef70c4cfe0b0b808f81d7f",
+      "ledger": 6427859,
+      "elapsedMs": 4096,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/415bc46699b16ca40527f8ed0c148b5fda30da1b07ef70c4cfe0b0b808f81d7f"
     },
     {
       "label": "ML-DSA-44 Emergency Kill-Switch Freeze on Agent #1003",
       "method": "set_sub_frozen",
-      "txHash": "a4390688147f215fb9e2206f1227959ff91c27daa689681c86c652b5bada0966",
-      "ledger": 6282325,
-      "elapsedMs": 4060,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/a4390688147f215fb9e2206f1227959ff91c27daa689681c86c652b5bada0966"
+      "txHash": "36d873a6b47dc103f9142e6a92a5461c993400414d77bcf5179f446f230f9151",
+      "ledger": 6427860,
+      "elapsedMs": 4084,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/36d873a6b47dc103f9142e6a92a5461c993400414d77bcf5179f446f230f9151"
     }
   ],
   "redTeamProofs": [

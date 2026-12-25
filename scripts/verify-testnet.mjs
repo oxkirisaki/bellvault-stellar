@@ -24,13 +24,13 @@ const FRIENDBOT_URL = 'https://friendbot.stellar.org';
 const NETWORK_PASSPHRASE = Networks.TESTNET;
 const NETWORK_ID = hash(Buffer.from(NETWORK_PASSPHRASE));
 const XLM_SAC = Asset.native().contractId(NETWORK_PASSPHRASE);
-const PQ_CONTEXT = new TextEncoder().encode('bellvault.p30.v1');
+const PQ_CONTEXT = new TextEncoder().encode('bellvault.p30.v2');
 
-const CONTRACT_ID =
-  process.env.BELLVAULT_CONTRACT_ID ||
-  'CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H';
-const WASM_HASH =
-  'a33d6574ec3a7fc4e686e4b1cc20459a5d71f2c779d0a4432eb065fe1374410e';
+const CONTRACT_ID = process.env.BELLVAULT_CONTRACT_ID;
+const WASM_HASH = process.env.BELLVAULT_WASM_HASH;
+if (!CONTRACT_ID) {
+  throw new Error('Set BELLVAULT_CONTRACT_ID before running scripts/verify-testnet.mjs');
+}
 
 const ACTION = {
   CREATE_SUB: 1,
@@ -73,6 +73,7 @@ function writeI128BE(buf, offset, value) {
 }
 
 function buildCanonicalPqPayload({
+  contractId = CONTRACT_ID,
   actionCode,
   subId,
   valA = 0n,
@@ -81,8 +82,8 @@ function buildCanonicalPqPayload({
   expiresAt,
   extraDigest = new Uint8Array(32),
 }) {
-  const out = new Uint8Array(125);
-  out.set([0x42, 0x56, 0x31, 0x00], 0); // "BV1\0"
+  const out = new Uint8Array(157);
+  out.set([0x42, 0x56, 0x32, 0x00], 0); // "BV2\0"
   out[4] = actionCode & 0xff;
   const dv = new DataView(out.buffer);
   dv.setBigUint64(5, BigInt(subId), false);
@@ -91,7 +92,8 @@ function buildCanonicalPqPayload({
   dv.setBigUint64(45, BigInt(nonce), false);
   dv.setBigUint64(53, BigInt(expiresAt), false);
   out.set(NETWORK_ID, 61);
-  out.set(extraDigest, 93);
+  out.set(hashAddressStrkey(contractId), 93);
+  out.set(extraDigest, 125);
   return out;
 }
 

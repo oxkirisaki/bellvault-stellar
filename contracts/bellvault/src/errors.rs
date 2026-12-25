@@ -20,4 +20,5 @@ pub enum BellVaultError {
     InvalidMuxedTarget = 14,
     InvalidPolicy = 15,
     MerchantAlreadyApproved = 16,
+    ArithmeticOverflow = 17,
 }

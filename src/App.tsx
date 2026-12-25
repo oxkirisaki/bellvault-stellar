@@ -256,6 +256,7 @@ export default function App() {
     try {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        contractId: sandbox.contractId,
         actionCode: ACTION.UPDATE_POLICY,
         subId: sub.subId,
         valA: nextPerTx,
@@ -301,6 +302,7 @@ export default function App() {
     try {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        contractId: sandbox.contractId,
         actionCode: ACTION.SET_FROZEN,
         subId: sub.subId,
         valA: nextFrozen ? 1n : 0n,
@@ -344,6 +346,7 @@ export default function App() {
       const nextPq = generatePqKeypair();
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        contractId: sandbox.contractId,
         actionCode: ACTION.ROTATE_PQ_KEY,
         subId: 0n,
         valA: 0n,
@@ -390,6 +393,7 @@ export default function App() {
     try {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        contractId: sandbox.contractId,
         actionCode: ACTION.GLOBAL_FREEZE,
         subId: 0n,
         valA: nextFrozen ? 1n : 0n,
@@ -440,6 +444,7 @@ export default function App() {
     try {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        contractId: sandbox.contractId,
         actionCode: ACTION.ADD_MERCHANT,
         subId: sub.subId,
         valA: 0n,
@@ -485,6 +490,7 @@ export default function App() {
     try {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        contractId: sandbox.contractId,
         actionCode: ACTION.REMOVE_MERCHANT,
         subId: sub.subId,
         valA: 0n,
@@ -536,6 +542,7 @@ export default function App() {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
       const ownerPub = sandbox.ownerKp.publicKey();
       const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+        contractId: sandbox.contractId,
         actionCode: ACTION.RECLAIM_FUNDS,
         subId: sub.subId,
         valA: stroops,
@@ -606,6 +613,7 @@ export default function App() {
         label = 'Live Attack #3: 1-Bit Quantum Forgery (Corrupted ML-DSA-44 Sig)';
         const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 600);
         const { signature } = signPqAction(sandbox.pqKp.secretKey, {
+          contractId: sandbox.contractId,
           actionCode: ACTION.SET_FROZEN,
           subId: sandbox.subId,
           valA: 1n,
@@ -1401,7 +1409,7 @@ console.log('Settled on Stellar Protocol 30:', receipt.explorerUrl);`;
                 <strong>env.crypto().ml_dsa_44_verify()</strong>
                 <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 4 }}>
                   1,312-byte FIPS 204 public keys &amp; 2,420-byte signatures verified natively in Soroban host with domain context{' '}
-                  <code>bellvault.p30.v1</code>, monotonic nonce, and expiry timestamp.
+                  <code>bellvault.p30.v2</code>, 157B <code>BV2\0</code> contract-bound payload, monotonic nonce, and expiry timestamp.
                 </div>
               </div>
 

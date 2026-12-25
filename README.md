@@ -10,17 +10,17 @@
 
 ![BellVault Live Console — KPI Strip, CAP-0084 Sub-Vaults & Red-Team Security Lab](./docs/01-live-console.png)
 
-*Live Stellar Testnet Protocol 30 console reading contract `CCTT3VMIX...` directly via Soroban RPC — showing ML-DSA-44 verification count, single-contract `W...` muxed sub-vaults, and live on-chain Red-Team rejects.*
+*Live Stellar Testnet Protocol 30 console reading contract `CAUYGYR4W...` (`BV2\0`) directly via Soroban RPC — showing ML-DSA-44 verification count, single-contract `W...` muxed sub-vaults, and live on-chain Red-Team rejects.*
 
 ![BellVault Audit Ledger & Protocol 30 Cryptographic Proof](./docs/02-audit-ledger-and-proof.png)
 
-*Frozen sub-vault kill-switch (`#1003`), on-chain Spend Receipts ledger, single-line `BLOCKED ON-CHAIN` revert proofs, and uploaded Testnet WASM hash (`a33d6574...1374410e`).*
+*Frozen sub-vault kill-switch (`#1003`), on-chain Spend Receipts ledger, single-line `BLOCKED ON-CHAIN` revert proofs, and uploaded Testnet WASM hash (`1137cac8...7e1b8818`).*
 
 ## Architecture & Cryptographic Boundary
 
 ```mermaid
 flowchart LR
-  Owner["Treasury Owner (FIPS 204 ML-DSA-44)"] -->|"125B canonical payload + 2,420B sig (bellvault.p30.v1)"| PQVerify["CAP-0087 Host Verify: env.crypto().ml_dsa_44_verify()"]
+  Owner["Treasury Owner (FIPS 204 ML-DSA-44)"] -->|"157B BV2 payload + 2,420B sig (bellvault.p30.v2, contract-bound)"| PQVerify["CAP-0087 Host Verify: env.crypto().ml_dsa_44_verify()"]
   PQVerify -->|"Create / Freeze / Update Policy / Rotate PQ Key"| Contract["Single BellVault Soroban Contract (25 KB WASM)"]
   Depositor["Treasury / Depositor"] -->|"CAP-0084 W... Muxed Contract Address"| Muxed["deposit_muxed() -> Isolated 64-bit Sub-Vaults (#1001, #1002, #1003...)"]
   Muxed --> Contract
@@ -36,7 +36,7 @@ Autonomous AI agents increasingly need to pay for compute, inference APIs, and d
 
 1. **CAP-0087 Native Post-Quantum Governance (`env.crypto().ml_dsa_44_verify`)**
    - Every privileged treasury action (`create_sub_vault`, `update_policy`, `add_merchant`, `remove_merchant`, `set_sub_frozen`, `set_global_freeze`, `rotate_pq_key`, `reclaim_funds`) is signed off-chain with a **real NIST FIPS 204 `ML-DSA-44` keypair** (`1,312`-byte pubkey, `2,420`-byte signature via `@noble/post-quantum`) and verified **natively on-chain** by Stellar Protocol 30's host function.
-   - Domain-separated (`context = "bellvault.p30.v1"`), network-bound (`env.ledger().network_id()`), nonce-protected (`pq_nonce`), and deadline-bounded (`expires_at`) to prevent replay and cross-network attacks.
+   - Domain-separated (`context = "bellvault.p30.v2"`), network-bound (`env.ledger().network_id()`), **contract-bound (`SHA-256(current_contract_address())`)**, nonce-protected (`pq_nonce`), and deadline-bounded (`expires_at`) to prevent replay, cross-network, and **cross-contract** attacks (`BV-F01` closed).
 2. **CAP-0084 Muxed Contract Sub-Accounts ("One Contract, a Million Agent Vaults")**
    - Instead of deploying a separate contract per AI agent or team, **one single `BellVault` contract** accepts **CAP-0084 `W...` Muxed Contract Addresses** in `deposit_muxed()`, extracts the 64-bit `sub_id`, and routes real **Stellar Asset Contract (XLM SAC)** tokens into isolated agent sub-vaults.
 3. **Zero-Trust On-Chain AI Agent Spending Guardrails**
@@ -56,18 +56,18 @@ Autonomous AI agents increasingly need to pay for compute, inference APIs, and d
 
 - **Live Web Console:** https://oxkirisaki.github.io/bellvault-stellar/
 - **Network:** Stellar Testnet (`Test SDF Network ; September 2015`)
-- **Contract ID:** `CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H`
-  - Stellar Lab: https://lab.stellar.org/r/testnet/contract/CCTT3VMIXJGIJJHPCMLFG4XOR34G77XMOUK7G4DQ3KFX4OSJNLKMHH3H
-- **WASM Hash:** `a33d6574ec3a7fc4e686e4b1cc20459a5d71f2c779d0a4432eb065fe1374410e` (`25,050` bytes optimized, 17 exported functions)
+- **Contract ID (`BV2\0`):** `CAUYGYR4WGQHILWOYUDMJO5UBILTIYHOWNZGI56YF2MVNL3G7NHZMLEL`
+  - Stellar Lab: https://lab.stellar.org/r/testnet/contract/CAUYGYR4WGQHILWOYUDMJO5UBILTIYHOWNZGI56YF2MVNL3G7NHZMLEL
+- **WASM Hash:** `1137cac84fd61fd9ff46e302d8b31f3394e97a508ae8c9db6714fd727e1b8818` (`25,243` bytes optimized, 17 exported functions)
 - **XLM Native SAC (Testnet):** `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
 - **Verified Testnet Transactions (Click to inspect on Stellar Expert):**
-  - Upload WASM: https://stellar.expert/explorer/testnet/tx/3fa4c36d8a9d6e5fedafe8775842a686b937b94b6fc265e68a86c8fa98e27c23
-  - Deploy Contract: https://stellar.expert/explorer/testnet/tx/c6a06d210c7a4141036a8af988b17009bcdcb7d386890152f7725ce36b92f9af
-  - Initialize with `ML-DSA-44` Key: https://stellar.expert/explorer/testnet/tx/ebc4525f16eec6d4215ec66c17e6247a0ab53b10c64a0a0f0be7ab02602d6af7
-  - `ML-DSA-44` Create Sub-Vault `#1001`: https://stellar.expert/explorer/testnet/tx/759a0eaa2afedcbd36c0bb3d26b4afc092121da78742ce7d47fb5dff29b2ab43
-  - `CAP-0084` Muxed Deposit (`15 XLM` -> `WCTT3VMIXJGI...`): https://stellar.expert/explorer/testnet/tx/34ab062aa6ebc4b4ab6bd2e211e4acecb92e6687b4918c7249390beb51740b0e
-  - Delegated `agent_spend` (`3.5 XLM` to Approved Merchant): https://stellar.expert/explorer/testnet/tx/ab4b79d52f132f7f5f72ed394cb771930a2a83b85085f96db48f1bcde212bee3
-  - `ML-DSA-44` Emergency Kill-Switch Freeze (`#1003`): https://stellar.expert/explorer/testnet/tx/a4390688147f215fb9e2206f1227959ff91c27daa689681c86c652b5bada0966
+  - Upload WASM (`BV2\0`): https://stellar.expert/explorer/testnet/tx/00330866fec403632d1c5b6f31ee8d70be0302ebebb6450aeff7444d18e27f66
+  - Deploy Contract (`BV2\0`): https://stellar.expert/explorer/testnet/tx/1713e64e162ca9b7abc1c35951b275f4734ec9f56080b2657efb46abe921deb7
+  - Initialize with `ML-DSA-44` Key: https://stellar.expert/explorer/testnet/tx/3664339cb4e00351608bb4168829fa42d86f3840095c2621eb23eeb6597b12ac
+  - `ML-DSA-44` Create Sub-Vault `#1001`: https://stellar.expert/explorer/testnet/tx/f5a0a0261aabfca6a98e776f0ec8de602186104b919ebc53bf2b362902a1e22d
+  - `CAP-0084` Muxed Deposit (`15 XLM` -> `WAUYGYR4WGQH...`): https://stellar.expert/explorer/testnet/tx/93bdfc6a3aae9d8e652b6b64b265510145ce608282696f8f403af9a3fb54b54d
+  - Delegated `agent_spend` (`3.5 XLM` to Approved Merchant): https://stellar.expert/explorer/testnet/tx/8314e38f005d1f72f933e1f7689fdde289a90fe4eec545685effc8d837fb5906
+  - `ML-DSA-44` Emergency Kill-Switch Freeze (`#1003`): https://stellar.expert/explorer/testnet/tx/36d873a6b47dc103f9142e6a92a5461c993400414d77bcf5179f446f230f9151
 - **Full Verified Manifest:** [`src/data/testnet-deployment.json`](./src/data/testnet-deployment.json)
 
 ---
@@ -85,12 +85,12 @@ npm run dev
 ```
 Open `http://localhost:5173`. No `.env` file or secret keys are required — the console connects directly to `https://soroban-testnet.stellar.org` and uses public Testnet Friendbot funding for interactive sandboxes.
 
-### 2. Run Soroban Rust Unit & Adversarial Tests (17/17 Passing, 0 Warnings)
+### 2. Run Soroban Rust Unit & Adversarial Tests (19/19 Passing, 0 Warnings)
 ```bash
 cd contracts/bellvault
 cargo test
 ```
-Covers every `BellVaultError` invariant (`#1`–`#16`): `ML-DSA-44` verification, `CAP-0084` `MuxedAddress` deposit routing & invalid target rejection, `PerTxCapExceeded`, `DailyBudgetExceeded` + exact `86,400s` rolling window boundary, `MerchantNotApproved` & duplicate merchant rejection, `InsufficientSubBalance` & cross-vault isolation, `InvalidAmount` across all entrypoints, `InvalidPolicy` bounds, init guards, 1-bit corrupted `ML-DSA-44` signature host trap, nonce replay trap, cross-network replay trap, old key rejection after live rotation, policy tightening, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, `reclaim_funds`, and `get_recent_spends` pagination (`<= 50`, descending).
+Covers every `BellVaultError` invariant (`#1`–`#17`): `ML-DSA-44` verification (`BV2\0`), `CAP-0084` `MuxedAddress` deposit routing & invalid target rejection, `PerTxCapExceeded`, `DailyBudgetExceeded` + exact `86,400s` rolling window boundary, `MerchantNotApproved` & duplicate merchant rejection, idempotent `remove_merchant` with no false event (`BV-F03`), `InsufficientSubBalance` & cross-vault isolation, `InvalidAmount` across all entrypoints, `InvalidPolicy` bounds, explicit `checked_add`/`checked_sub` (`ArithmeticOverflow #17`, `BV-F02`), init guards, 1-bit corrupted `ML-DSA-44` signature host trap, nonce replay trap, cross-network replay trap, **cross-contract replay trap (`BV-F01` closed)**, old key rejection after live rotation, policy tightening, `SignatureExpired`, `VaultFrozen`, `GlobalEmergencyFreeze`, `reclaim_funds`, and `get_recent_spends` pagination (`<= 50`, descending).
 
 ### 3. Run the `BellVaultAgent` SDK & MCP Server Unit Tests (20/20 Passing)
 ```bash
@@ -134,11 +134,11 @@ BELLVAULT_CONTRACT_ID=<YOUR_CONTRACT_ID> npm run verify:testnet
 contracts/bellvault/
   src/
     lib.rs        # 17 exported Soroban Protocol 30 entrypoints
-    pq.rs         # CAP-0087 ML-DSA-44 canonical 125-byte payload + host verification
+    pq.rs         # CAP-0087 ML-DSA-44 canonical 157-byte BV2\0 payload + host verification
     types.rs      # VaultConfig, SubVault, SpendReceipt, DataKey storage structs
-    errors.rs     # Typed BellVaultError enum (#1–#16)
+    errors.rs     # Typed BellVaultError enum (#1–#17)
     events.rs     # Protocol 30 #[contractevent] definitions (0 deprecation warnings)
-    test.rs       # 17 happy-path & adversarial FIPS 204 unit tests
+    test.rs       # 19 happy-path & adversarial FIPS 204 unit tests
 mcp/
   bellvault-mcp-server.mjs     # Zero-dep stdio JSON-RPC 2.0 MCP server (4 tools)
   mcp-config.example.json      # Drop-in config for Claude Desktop / Cursor / Antigravity
@@ -157,7 +157,7 @@ SECURITY.md            # Threat model, BV1 payload table, error matrix & honest 
 ```
 
 ## Security Policy & Threat Model
-See [`SECURITY.md`](./SECURITY.md) for the complete trust boundary, `BV1\0` 125-byte canonical payload specification, all 16 `BellVaultError` invariants mapped to unit tests, and **honest internal audit findings** (`BV-F01`–`BV-F04`), including the `BV2\0` roadmap upgrade binding `env.current_contract_address()`.
+See [`SECURITY.md`](./SECURITY.md) for the complete trust boundary, `BV2\0` 157-byte contract-bound payload specification, all 17 `BellVaultError` invariants mapped to unit tests, and internal audit status (`BV-F01`–`BV-F03` **all fixed and verified on Testnet**).
 
 ## Honest Scope & Disclosures
 - Deployed and verified on **Stellar Testnet Protocol 30** using the native Testnet XLM Stellar Asset Contract (`CDLZFC3S...`).

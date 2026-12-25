@@ -18,7 +18,7 @@ fn make_pq_keypair(seed_byte: u8) -> (SigningKey<MlDsa44>, [u8; 1312]) {
 }
 
 fn sign_pq(sk: &SigningKey<MlDsa44>, payload: &Bytes) -> [u8; 2420] {
-    let mut msg = [0u8; 125];
+    let mut msg = [0u8; 157];
     payload.copy_into_slice(&mut msg);
     let sig = sk
         .expanded_key()
@@ -955,4 +955,90 @@ fn test_get_recent_spends_descending_and_capped_at_50() {
     assert_eq!(top5.len(), 5);
     assert_eq!(top5.get(0).unwrap().seq, 55);
     assert_eq!(top5.get(4).unwrap().seq, 51);
+}
+
+#[test]
+#[should_panic]
+fn test_cross_contract_replay_panics_host() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_797_000_000;
+        li.sequence_number = 500_000;
+    });
+
+    let token_admin = Address::generate(&env);
+    let token_id = env.register_stellar_asset_contract_v2(token_admin).address();
+    let owner = Address::generate(&env);
+    let (sk, pk) = make_pq_keypair(0x42);
+    let pk_bn = BytesN::from_array(&env, &pk);
+
+    // Register TWO separate BellVault contracts on the SAME network sharing the SAME ML-DSA-44 key
+    let contract_a = env.register(BellVaultContract, ());
+    let contract_b = env.register(BellVaultContract, ());
+    let client_a = BellVaultContractClient::new(&env, &contract_a);
+    let client_b = BellVaultContractClient::new(&env, &contract_b);
+    client_a.initialize(&owner, &token_id, &pk_bn);
+    client_b.initialize(&owner, &token_id, &pk_bn);
+
+    // Sign global freeze strictly for Contract A at nonce 0
+    let expires_at = env.ledger().timestamp() + 300;
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+    let p_a = client_a.preview_pq_payload(
+        &(ACTION_GLOBAL_FREEZE as u32),
+        &0,
+        &1,
+        &0,
+        &0,
+        &expires_at,
+        &zero,
+    );
+    let sig_for_a = BytesN::from_array(&env, &sign_pq(&sk, &p_a));
+
+    // Replaying Contract A's valid signature on Contract B MUST trap inside ml_dsa_44_verify (BV-F01 CLOSED!)
+    client_b.set_global_freeze(&true, &expires_at, &sig_for_a);
+}
+
+#[test]
+fn test_remove_merchant_absent_is_idempotent_no_false_event() {
+    use soroban_sdk::testutils::Events as _;
+    let (env, client, contract_id, _owner, _token_id, _tc, _sac, sk) = setup_env();
+    let agent = Address::generate(&env);
+    let absent_merchant = Address::generate(&env);
+
+    create_test_sub_vault(
+        &env,
+        &client,
+        &contract_id,
+        &sk,
+        9400,
+        "Idempotent Bot",
+        &agent,
+        &Vec::new(&env),
+        25_000_000,
+        100_000_000,
+        0,
+    );
+
+    let expires_at = env.ledger().timestamp() + 300;
+    let m_digest = env.as_contract(&contract_id, || crate::pq::hash_address(&env, &absent_merchant));
+    let p_rem = client.preview_pq_payload(
+        &(ACTION_REMOVE_MERCHANT as u32),
+        &9400,
+        &0,
+        &0,
+        &1,
+        &expires_at,
+        &m_digest,
+    );
+    let events_before = env.events().all().events().len();
+    client.remove_merchant(
+        &9400,
+        &absent_merchant,
+        &expires_at,
+        &BytesN::from_array(&env, &sign_pq(&sk, &p_rem)),
+    );
+    // No spurious MerchantRemoved event emitted when address was already absent (BV-F03 CLOSED!)
+    assert_eq!(env.events().all().events().len(), events_before);
+    assert_eq!(client.get_config().pq_nonce, 2);
 }

@@ -101,9 +101,9 @@ impl BellVaultContract {
             &pq_sig,
         )?;
 
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
-        cfg.total_sub_vaults += 1;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.total_sub_vaults = cfg.total_sub_vaults.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
 
         let sub = SubVault {
             sub_id,
@@ -166,8 +166,8 @@ impl BellVaultContract {
         let client = token::Client::new(&env, &cfg.token);
         client.transfer(&from, &env.current_contract_address(), &amount);
 
-        sub.balance += amount;
-        cfg.muxed_deposits += 1;
+        sub.balance = sub.balance.checked_add(amount).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.muxed_deposits = cfg.muxed_deposits.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
 
         env.storage().persistent().set(&DataKey::SubVault(sub_id), &sub);
         env.storage().instance().set(&DataKey::Config, &cfg);
@@ -198,7 +198,7 @@ impl BellVaultContract {
         let client = token::Client::new(&env, &cfg.token);
         client.transfer(&from, &env.current_contract_address(), &amount);
 
-        sub.balance += amount;
+        sub.balance = sub.balance.checked_add(amount).ok_or(BellVaultError::ArithmeticOverflow)?;
         env.storage().persistent().set(&DataKey::SubVault(sub_id), &sub);
 
         SubDepositReceived {
@@ -258,11 +258,15 @@ impl BellVaultContract {
         }
 
         let now = env.ledger().timestamp();
-        if now >= sub.window_start + DAY_SECONDS {
+        if now >= sub.window_start.saturating_add(DAY_SECONDS) {
             sub.window_start = now;
             sub.window_spent = 0;
         }
-        if sub.window_spent + amount > sub.daily_cap {
+        let next_window_spent = sub
+            .window_spent
+            .checked_add(amount)
+            .ok_or(BellVaultError::ArithmeticOverflow)?;
+        if next_window_spent > sub.daily_cap {
             return Err(BellVaultError::DailyBudgetExceeded);
         }
 
@@ -274,14 +278,14 @@ impl BellVaultContract {
         let client = token::Client::new(&env, &cfg.token);
         client.transfer(&env.current_contract_address(), &merchant, &amount);
 
-        sub.balance -= amount;
-        sub.window_spent += amount;
-        sub.spend_count += 1;
-        sub.total_spent += amount;
+        sub.balance = sub.balance.checked_sub(amount).ok_or(BellVaultError::ArithmeticOverflow)?;
+        sub.window_spent = next_window_spent;
+        sub.spend_count = sub.spend_count.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        sub.total_spent = sub.total_spent.checked_add(amount).ok_or(BellVaultError::ArithmeticOverflow)?;
         sub.last_spend_ts = now;
 
-        cfg.total_spends += 1;
-        cfg.total_volume += amount;
+        cfg.total_spends = cfg.total_spends.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.total_volume = cfg.total_volume.checked_add(amount).ok_or(BellVaultError::ArithmeticOverflow)?;
 
         let receipt = SpendReceipt {
             seq: cfg.total_spends,
@@ -334,8 +338,8 @@ impl BellVaultContract {
             &pq_sig,
         )?;
 
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
         sub.frozen = frozen;
 
         env.storage().persistent().set(&DataKey::SubVault(sub_id), &sub);
@@ -367,8 +371,8 @@ impl BellVaultContract {
             &pq_sig,
         )?;
 
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
         cfg.global_frozen = frozen;
         env.storage().instance().set(&DataKey::Config, &cfg);
 
@@ -404,8 +408,8 @@ impl BellVaultContract {
             &pq_sig,
         )?;
 
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
         sub.per_tx_cap = per_tx_cap;
         sub.daily_cap = daily_cap;
 
@@ -450,8 +454,8 @@ impl BellVaultContract {
             &pq_sig,
         )?;
 
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
         sub.merchants.push_back(merchant.clone());
 
         env.storage().persistent().set(&DataKey::SubVault(sub_id), &sub);
@@ -486,19 +490,24 @@ impl BellVaultContract {
         )?;
 
         let mut next: Vec<Address> = Vec::new(&env);
+        let mut removed = false;
         for m in sub.merchants.iter() {
             if m != merchant {
                 next.push_back(m);
+            } else {
+                removed = true;
             }
         }
         sub.merchants = next;
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
 
         env.storage().persistent().set(&DataKey::SubVault(sub_id), &sub);
         env.storage().instance().set(&DataKey::Config, &cfg);
 
-        MerchantRemoved { sub_id, merchant }.publish(&env);
+        if removed {
+            MerchantRemoved { sub_id, merchant }.publish(&env);
+        }
         Ok(sub)
     }
 
@@ -525,8 +534,8 @@ impl BellVaultContract {
         )?;
 
         cfg.pq_pubkey = new_pq_pubkey;
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
         env.storage().instance().set(&DataKey::Config, &cfg);
 
         PqKeyRotated {
@@ -570,9 +579,9 @@ impl BellVaultContract {
         let client = token::Client::new(&env, &cfg.token);
         client.transfer(&env.current_contract_address(), &recipient, &amount);
 
-        sub.balance -= amount;
-        cfg.pq_nonce += 1;
-        cfg.pq_verifications += 1;
+        sub.balance = sub.balance.checked_sub(amount).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_nonce = cfg.pq_nonce.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
+        cfg.pq_verifications = cfg.pq_verifications.checked_add(1).ok_or(BellVaultError::ArithmeticOverflow)?;
 
         env.storage().persistent().set(&DataKey::SubVault(sub_id), &sub);
         env.storage().instance().set(&DataKey::Config, &cfg);
@@ -637,7 +646,7 @@ impl BellVaultContract {
         out
     }
 
-    /// Helper view returning the exact 125-byte canonical payload for off-chain PQ signers.
+    /// Helper view returning the exact 157-byte canonical BV2\0 payload for off-chain PQ signers.
     pub fn preview_pq_payload(
         env: Env,
         action_code: u32,

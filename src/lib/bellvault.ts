@@ -22,7 +22,7 @@ export const NETWORK_PASSPHRASE = Networks.TESTNET;
 export const XLM_SAC = Asset.native().contractId(NETWORK_PASSPHRASE);
 export const SHOWCASE_CONTRACT_ID = deployment.contractId;
 export const BELLVAULT_WASM_HASH = deployment.wasmHash;
-export const PQ_CONTEXT = new TextEncoder().encode('bellvault.p30.v1');
+export const PQ_CONTEXT = new TextEncoder().encode('bellvault.p30.v2');
 export const STROOPS_PER_XLM = 10_000_000n;
 
 export const ACTION = {
@@ -86,6 +86,7 @@ function writeI128BE(buf: Uint8Array, offset: number, value: bigint) {
 }
 
 export function buildCanonicalPqPayload(params: {
+  contractId: string;
   actionCode: number;
   subId: bigint;
   valA?: bigint;
@@ -94,8 +95,8 @@ export function buildCanonicalPqPayload(params: {
   expiresAt: bigint;
   extraDigest?: Uint8Array;
 }): Uint8Array {
-  const out = new Uint8Array(125);
-  out.set([0x42, 0x56, 0x31, 0x00], 0);
+  const out = new Uint8Array(157);
+  out.set([0x42, 0x56, 0x32, 0x00], 0); // "BV2\0"
   out[4] = params.actionCode & 0xff;
   const dv = new DataView(out.buffer);
   dv.setBigUint64(5, params.subId, false);
@@ -104,7 +105,8 @@ export function buildCanonicalPqPayload(params: {
   dv.setBigUint64(45, params.nonce, false);
   dv.setBigUint64(53, params.expiresAt, false);
   out.set(getNetworkId(), 61);
-  out.set(params.extraDigest ?? new Uint8Array(32), 93);
+  out.set(hashAddressStrkey(params.contractId), 93);
+  out.set(params.extraDigest ?? new Uint8Array(32), 125);
   return out;
 }
 
@@ -128,6 +130,7 @@ export function generatePqKeypair(): PqKeypair {
 export function signPqAction(
   secretKey: Uint8Array,
   params: {
+    contractId: string;
     actionCode: number;
     subId: bigint;
     valA?: bigint;
@@ -464,6 +467,7 @@ export async function launchInteractiveSandbox(
   const dailyCap = 200_000_000n; // 20 XLM
   const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 900);
   const { signature } = signPqAction(pqKp.secretKey, {
+    contractId,
     actionCode: ACTION.CREATE_SUB,
     subId,
     valA: perTxCap,
@@ -554,6 +558,7 @@ export async function provisionAdditionalSubVault(
 
   onProgress(`2/3 Signing FIPS 204 ML-DSA-44 create_sub_vault for Sub-ID #${subId}…`);
   const { signature } = signPqAction(session.pqKp.secretKey, {
+    contractId: session.contractId,
     actionCode: ACTION.CREATE_SUB,
     subId,
     valA: perTxCap,
