@@ -16,6 +16,10 @@
 
 *Frozen sub-vault kill-switch (`#1003`), on-chain Spend Receipts ledger, single-line `BLOCKED ON-CHAIN` revert proofs, and uploaded Testnet WASM hash (`1137cac8...7e1b8818`).*
 
+![BellVault 1-Click Testnet Sandbox — All 8/8 PQ Governance Actions](./docs/03-sandbox-8of8-pq.png)
+
+*Interactive Testnet Sandbox showing `PQ Global Halt`, `Rand` + `PQ Add Merchant`, `×` revoke, `PQ Reclaim`, and live `PQ Nonce: 5` verified on-chain.*
+
 ## Architecture & Cryptographic Boundary
 
 ```mermaid
